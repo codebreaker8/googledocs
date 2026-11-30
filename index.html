@@ -7,13 +7,13 @@
 <title>CODE BREAKER'S GOOGLE DOCUMENTS</title>
 <style>
 :root[data-theme="dark"] {
-  --bg:#0d1117; --bg2:#161b22; --surface:rgba(22,27,34,0.85); --surface-solid:#161b22;
+  --bg:#0d1117; --bg2:#161b22; --surface:#161b22; --surface-solid:#161b22;
   --border:#30363d; --border-strong:#484f58; --text:#c9d1d9; --text-dim:#8b949e;
   --accent:#1f6feb; --accent-hover:#388bfd; --danger:#f85149; --success:#3fb950;
   --shadow:rgba(0,0,0,0.55);
 }
 :root[data-theme="light"] {
-  --bg:#f6f8fa; --bg2:#ffffff; --surface:rgba(255,255,255,0.9); --surface-solid:#ffffff;
+  --bg:#f6f8fa; --bg2:#ffffff; --surface:#ffffff; --surface-solid:#ffffff;
   --border:#d0d7de; --border-strong:#8c959f; --text:#24292f; --text-dim:#57606a;
   --accent:#0969da; --accent-hover:#0550ae; --danger:#cf222e; --success:#1a7f37;
   --shadow:rgba(0,0,0,0.15);
@@ -23,18 +23,16 @@ html, body { height:100%; }
 body {
   font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
   background:var(--bg); color:var(--text); overflow-x:hidden;
-  transition:background .3s,color .3s;
 }
 button {
   font-family:inherit; font-size:13px; cursor:pointer;
   border:1px solid var(--border); border-radius:8px;
   padding:6px 12px; background:var(--surface-solid); color:var(--text);
-  transition:all .15s ease;
 }
-button:hover { background:var(--border); transform:translateY(-1px); }
+button:hover { background:var(--border); }
 .btn-primary { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; }
 .btn-primary:hover { background:var(--accent-hover); border-color:var(--accent-hover); }
-.btn-glass { background:var(--surface); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid var(--border); }
+.btn-glass { background:var(--surface-solid); border:1px solid var(--border); }
 .btn-glass:hover { background:var(--bg2); }
 .icon { padding:6px 10px; }
 .screen { display:none; min-height:100vh; }
@@ -47,52 +45,50 @@ button:hover { background:var(--border); transform:translateY(-1px); }
 .card {
   background:var(--surface-solid); border:1px solid var(--border);
   border-radius:12px; padding:20px; cursor:pointer;
-  transition:all .2s ease; position:relative; min-height:120px;
+  position:relative; min-height:120px;
   display:flex; flex-direction:column; justify-content:space-between;
 }
-.card:hover { transform:translateY(-2px); border-color:var(--accent); box-shadow:0 8px 24px var(--shadow); }
+.card:hover { border-color:var(--accent); }
 .card .cardIcon { font-size:32px; margin-bottom:12px; }
 .card .cardName { font-weight:600; font-size:15px; word-break:break-word; }
 .card .cardMeta { font-size:11px; color:var(--text-dim); margin-top:4px; }
 .card .cardDel {
   position:absolute; top:10px; right:10px; opacity:0;
   color:var(--danger); font-size:14px; padding:2px 6px; border-radius:4px;
-  background:transparent; border:none; transition:opacity .2s;
+  background:transparent; border:none;
 }
 .card:hover .cardDel { opacity:1; }
-.card .cardDel:hover { background:var(--bg); transform:none; }
+.card .cardDel:hover { background:var(--bg); }
 .emptyState { text-align:center; padding:80px 20px; color:var(--text-dim); }
 .emptyState .big { font-size:48px; margin-bottom:16px; }
 #screenDoc { position:relative; }
 #topBar {
   position:sticky; top:0; z-index:100;
-  background:var(--surface); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+  background:var(--surface-solid);
   border-bottom:1px solid var(--border);
   padding:8px 14px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
 }
 .docTitle { font-weight:600; font-size:15px; flex:1; min-width:100px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .topActions { display:flex; gap:5px; flex-wrap:wrap; align-items:center; }
 .topActions button { padding:5px 10px; font-size:12.5px; }
-#saveStatus { font-size:11px; color:var(--text-dim); min-width:60px; text-align:right; transition:color .2s; }
+#saveStatus { font-size:11px; color:var(--text-dim); min-width:60px; text-align:right; }
 #zoomLevel { font-size:11px; color:var(--text-dim); min-width:42px; text-align:center; font-weight:600; }
 #zoomLockBtn.locked { background:rgba(63,185,80,0.18); border-color:var(--success); color:var(--success); }
 .toolbarBar {
   position:sticky; top:52px; z-index:99;
-  background:var(--surface); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+  background:var(--surface-solid);
   border-bottom:1px solid var(--border);
   padding:8px 16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-  transition:transform .25s ease,opacity .25s ease;
 }
-.toolbarBar.hidden { transform:translateY(-100%); opacity:0; pointer-events:none; position:absolute; top:52px; width:100%; }
+.toolbarBar.hidden { display:none; }
 .toolGroup { display:flex; gap:4px; align-items:center; padding:2px; border-radius:8px; }
 .toolGroup.primary { background:rgba(31,111,235,0.05); }
 .toolSep { width:1px; height:26px; background:var(--border-strong); margin:0 4px; opacity:0.6; }
 .toolBtn {
   background:transparent; border:1px solid transparent;
   padding:7px 10px; border-radius:6px; font-size:15px; min-width:36px;
-  transition:all .15s ease; position:relative;
 }
-.toolBtn:hover { background:var(--bg2); transform:none; }
+.toolBtn:hover { background:var(--bg2); }
 .toolBtn.active { background:var(--accent); color:#fff; border-color:var(--accent); }
 .toolBtn.ephemeral { color:#f59e0b; }
 .toolBtn.ephemeral.active { background:#f59e0b; border-color:#f59e0b; color:#000; }
@@ -115,25 +111,23 @@ button:hover { background:var(--border); transform:translateY(-1px); }
 }
 .sidebarToggle {
   position:fixed; top:112px; left:8px; z-index:95;
-  background:var(--surface); backdrop-filter:blur(12px);
+  background:var(--surface-solid);
   border:1px solid var(--border); padding:8px 10px; border-radius:8px; font-size:16px;
 }
 .pageSidebar {
   position:fixed; top:112px; left:0; bottom:16px; width:230px; z-index:94;
-  background:var(--surface); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
+  background:var(--surface-solid);
   border-right:1px solid var(--border);
   border-top-right-radius:12px; border-bottom-right-radius:12px;
-  padding:0; overflow-y:auto; overflow-x:hidden; transform:translateX(-100%);
-  transition:transform .25s ease;
-  display:flex; flex-direction:column;
+  padding:0; overflow-y:auto; overflow-x:hidden;
+  display:none; flex-direction:column;
 }
-.pageSidebar.open { transform:translateX(0); }
+.pageSidebar.open { display:flex; }
 .sbHeader {
   display:flex; align-items:center; gap:6px;
   padding:10px 10px 10px 12px;
   border-bottom:1px solid var(--border);
-  background:inherit; position:sticky; top:0; z-index:10;
-  backdrop-filter: blur(12px);
+  background:var(--surface-solid); position:sticky; top:0; z-index:10;
 }
 .sbCloseBtn {
   width:26px; height:26px; padding:0;
@@ -141,7 +135,7 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   background:transparent; border:none; color:var(--text-dim);
   font-size:14px; border-radius:6px;
 }
-.sbCloseBtn:hover { background:var(--bg2); color:var(--text); transform:none; }
+.sbCloseBtn:hover { background:var(--bg2); color:var(--text); }
 .sbTitle {
   font-size:11px; text-transform:uppercase; letter-spacing:.08em;
   color:var(--text-dim); font-weight:700; flex:1;
@@ -152,10 +146,8 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   font-size:18px; line-height:1; font-weight:400;
   background:var(--accent); color:#fff; border:none;
   border-radius:50%; cursor:pointer;
-  box-shadow: 0 2px 6px rgba(31,111,235,0.35);
-  transition: transform .15s, background .15s;
 }
-.sbAddBtn:hover { background:var(--accent-hover); transform: scale(1.1) rotate(90deg); }
+.sbAddBtn:hover { background:var(--accent-hover); }
 .addMenu {
   display:none;
   margin: 6px 8px;
@@ -163,7 +155,6 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   border:1px solid var(--border);
   border-radius:8px;
   padding:4px;
-  box-shadow: 0 8px 24px rgba(0,0,0,0.4);
 }
 .addMenu.open { display:block; }
 .addMenuItem {
@@ -172,9 +163,9 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   padding:8px 10px;
   border:none; background:transparent;
   border-radius:5px; color:var(--text);
-  font-size:12.5px; cursor:pointer; transform:none;
+  font-size:12.5px; cursor:pointer;
 }
-.addMenuItem:hover { background:var(--bg2); transform:none; }
+.addMenuItem:hover { background:var(--bg2); }
 .addMenuItem .addIcon { font-size:14px; width:18px; text-align:center; }
 .sbSelBar {
   display:none;
@@ -185,15 +176,13 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   margin:6px 8px;
   border-radius:6px;
   gap:8px;
-  box-shadow: 0 2px 8px rgba(31,111,235,0.4);
 }
 .sbSelBar.show { display:flex; }
 .sbSelBar button {
   background:rgba(255,255,255,0.22); border:none; color:#fff;
-  padding:3px 8px; font-size:11px; border-radius:4px;
-  transform:none; font-weight:600;
+  padding:3px 8px; font-size:11px; border-radius:4px; font-weight:600;
 }
-.sbSelBar button:hover { background:rgba(255,255,255,0.35); transform:none; }
+.sbSelBar button:hover { background:rgba(255,255,255,0.35); }
 .sbThumbList {
   padding: 6px 8px 20px;
   display:flex; flex-direction:column; gap:6px;
@@ -205,7 +194,6 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   cursor:pointer;
   border:2px solid transparent;
   background:transparent;
-  transition: background .12s, border-color .12s, opacity .15s;
   position:relative;
   user-select:none; -webkit-user-select:none;
   touch-action:none;
@@ -234,7 +222,12 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   max-width:100%;
   max-height:200px;
   width:auto; height:auto;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+  border-radius:2px;
+  background:#fff;
+  pointer-events:none;
+}
+.thumbCanvas {
+  display:block;
   border-radius:2px;
   background:#fff;
   pointer-events:none;
@@ -242,7 +235,6 @@ button:hover { background:var(--border); transform:translateY(-1px); }
 .blankPageShape {
   background:#fff;
   border-radius:2px;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
   position:relative;
   border:1px solid #e5e5e5;
 }
@@ -268,7 +260,6 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   position:absolute;
   top:2px; right:2px;
   opacity:0;
-  transition:opacity .15s;
   display:flex; gap:2px;
 }
 .pgThumb:hover .thumbActions { opacity:1; }
@@ -279,11 +270,10 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   border-radius:4px;
   background:var(--surface-solid);
   border:1px solid var(--border);
-  transform:none;
   min-height:20px;
   min-width:20px;
 }
-.thumbActions button:hover { background:var(--border); transform:none; }
+.thumbActions button:hover { background:var(--border); }
 .thumbActions button.danger:hover { color:var(--danger); }
 .drag-ghost {
   position:fixed; pointer-events:none; z-index:99999;
@@ -292,21 +282,17 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   border-radius:6px;
   padding:6px 10px;
   font-size:12px; color:var(--text);
-  box-shadow: 0 12px 32px rgba(0,0,0,0.45);
   opacity:0.95;
   display:flex; align-items:center; gap:8px;
   font-weight:500;
 }
 .drag-ghost img {
   width:32px; height:auto; border-radius:2px;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.3);
 }
 .drop-line {
   position:fixed; height:3px; background:var(--accent);
   pointer-events:none; z-index:99998;
   border-radius:2px;
-  box-shadow: 0 0 8px rgba(31,111,235,0.7);
-  transition: top .06s ease-out, opacity .1s;
 }
 .docScroll {
   padding:20px 16px 140px; padding-left:60px;
@@ -316,7 +302,6 @@ button:hover { background:var(--border); transform:translateY(-1px); }
 .pageBlock {
   position:relative;
   margin:0 auto 12px;
-  transition:box-shadow .2s;
 }
 .pageBlock .pageCanvas {
   position:absolute; inset:0; z-index:3; touch-action:none;
@@ -341,22 +326,19 @@ button:hover { background:var(--border); transform:translateY(-1px); }
   position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(100px);
   background:var(--surface-solid); border:1px solid var(--border);
   padding:10px 20px; border-radius:10px; font-size:13px; z-index:9999;
-  box-shadow:0 8px 24px var(--shadow);
-  transition:transform .3s ease; pointer-events:none;
+  pointer-events:none;
 }
 #toast.show { transform:translateX(-50%) translateY(0); }
 #toast.error { border-color:var(--danger); color:var(--danger); }
 #toast.success { border-color:var(--success); color:var(--success); }
 #laserOptionsBar {
-  position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(200px);
+  position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
   background:var(--surface-solid); border:1px solid var(--border-strong);
   padding:10px 18px; border-radius:12px;
-  display:flex; gap:14px; align-items:center;
-  z-index:200; box-shadow:0 8px 24px var(--shadow);
-  transition:transform .25s ease, opacity .25s ease;
-  opacity:0; pointer-events:none; font-size:12px;
+  display:none; gap:14px; align-items:center;
+  z-index:200; font-size:12px;
 }
-#laserOptionsBar.show { transform:translateX(-50%) translateY(0); opacity:1; pointer-events:auto; }
+#laserOptionsBar.show { display:flex; }
 #laserOptionsBar label { display:flex; flex-direction:column; gap:3px; align-items:center; color:var(--text-dim); }
 #laserOptionsBar input[type="range"] { width:80px; }
 #laserOptionsBar input[type="color"] { width:32px; height:28px; border:1px solid var(--border); border-radius:4px; cursor:pointer; background:transparent; }
@@ -371,7 +353,7 @@ body.single-page.view-only .toolbarBar { display:none; }
   background:var(--surface-solid); border:1px solid var(--border);
   padding:8px 12px; border-radius:12px;
   display:none; gap:8px; align-items:center;
-  z-index:200; box-shadow:0 8px 24px var(--shadow);
+  z-index:200;
   font-size:13px;
 }
 body.single-page #singlePageControls { display:flex; }
@@ -390,14 +372,13 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
   display:none; position:fixed; inset:0;
   background:rgba(0,0,0,0.65); z-index:10000;
   align-items:center; justify-content:center; padding:20px;
-  backdrop-filter: blur(4px);
 }
 .shortcutsModal.open { display:flex; }
 .shortcutsContent {
   background:var(--surface-solid); border:1px solid var(--border);
   border-radius:14px; padding:24px;
   max-width:920px; width:100%; max-height:85vh;
-  overflow-y:auto; box-shadow:0 20px 60px rgba(0,0,0,0.6);
+  overflow-y:auto;
 }
 .shortcutsContent h2 { font-size:19px; letter-spacing:-0.01em; }
 .shortcutsGrid {
@@ -435,11 +416,24 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
 }
 .syncDot {
   width:8px; height:8px; border-radius:50%; display:inline-block;
-  background:var(--text-dim); transition:background .25s, box-shadow .25s;
+  background:var(--text-dim);
 }
-.syncDot.online { background:var(--success); box-shadow:0 0 8px var(--success); }
+.syncDot.online { background:var(--success); }
 .syncDot.offline { background:var(--danger); }
 .roomActions { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; }
+.pendingSection {
+  display:none;
+  margin-bottom:14px;
+  padding:12px;
+  background:rgba(245,158,11,0.08);
+  border:1px solid rgba(245,158,11,0.3);
+  border-radius:10px;
+}
+.pendingSection.show { display:block; }
+.pendingTitle {
+  font-size:12px; font-weight:700; color:#f59e0b;
+  margin-bottom:10px; letter-spacing:.02em;
+}
 .membersList { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:10px; }
 .membersEmpty {
   grid-column:1/-1; text-align:center; padding:28px 12px;
@@ -448,7 +442,6 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
 .memberCard {
   display:flex; align-items:center; gap:12px; padding:12px;
   border:1px solid var(--border); border-radius:10px; background:var(--bg2);
-  transition:border-color .15s;
 }
 .memberCard:hover { border-color:var(--border-strong); }
 .memberAvatar {
@@ -468,15 +461,18 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
   border:1px solid rgba(31,111,235,.35);
 }
 .memberBadge.you { background:rgba(63,185,80,.15); color:var(--success); border-color:rgba(63,185,80,.35); }
+.memberBadge.pending { background:rgba(245,158,11,.15); color:#f59e0b; border-color:rgba(245,158,11,.35); }
 .memberDot { width:7px; height:7px; border-radius:50%; background:var(--text-dim); flex-shrink:0; }
-.memberDot.on { background:var(--success); box-shadow:0 0 6px var(--success); }
+.memberDot.on { background:var(--success); }
 .memberBtn { font-size:11px; padding:5px 9px; border-radius:6px; flex-shrink:0; }
 .memberBtn.danger { color:var(--danger); border-color:rgba(248,81,73,.4); }
 .memberBtn.danger:hover { background:rgba(248,81,73,.12); }
+.memberBtn.approve { background:var(--success); color:#fff; border-color:var(--success); font-weight:600; }
+.memberBtn.approve:hover { background:#2ea043; }
 .shareContent {
   background:var(--surface-solid); border:1px solid var(--border);
   border-radius:14px; padding:24px; max-width:430px; width:100%;
-  text-align:center; box-shadow:0 20px 60px rgba(0,0,0,.6);
+  text-align:center;
 }
 .shareContent h2 { font-size:17px; margin-bottom:6px; letter-spacing:-0.01em; }
 .shareContent p { font-size:12.5px; color:var(--text-dim); line-height:1.55; }
@@ -508,6 +504,8 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
       <div class="homeActions">
         <button class="btn-glass" onclick="newFolder()">📁 New Folder</button>
         <button class="btn-primary" onclick="newDocument(null)">📄 New Document</button>
+        <button class="btn-glass" onclick="exportData()" title="Download backup (JSON)">💾 Export</button>
+        <button class="btn-glass" onclick="importData()" title="Restore from backup">📥 Import</button>
         <button class="btn-glass icon" onclick="toggleShortcuts()" title="Shortcuts (?)">❔</button>
         <button class="btn-glass icon" onclick="toggleTheme()">🌗</button>
       </div>
@@ -530,6 +528,10 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
           <button class="btn-glass" id="joinBtn" style="display:none" onclick="joinRoom()">🔗 Join Room</button>
           <button class="btn-glass" id="leaveBtn" style="display:none" onclick="leaveRoom()">🚪 Leave Room</button>
         </div>
+      </div>
+      <div id="pendingSection" class="pendingSection">
+        <div class="pendingTitle">⏳ Pending Join Requests</div>
+        <div id="pendingList" class="membersList"></div>
       </div>
       <div id="membersList" class="membersList">
         <div class="membersEmpty">Loading room…</div>
@@ -563,7 +565,7 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
       <span id="zoomLevel">100%</span>
       <button class="btn-glass" id="zoomInBtn" onclick="zoomIn()" title="Zoom in (Ctrl +)">➕</button>
       <button class="btn-glass icon" id="zoomResetBtn" onclick="zoomReset()" title="Reset zoom (Ctrl 0)">⟲</button>
-      <button class="btn-glass icon" id="zoomLockBtn" onclick="toggleZoomLock()" title="Lock zoom buttons (Z) — Ctrl +/− still works">🔓</button>
+      <button class="btn-glass icon" id="zoomLockBtn" onclick="toggleZoomLock()" title="Lock zoom buttons (Z)">🔓</button>
       <button class="btn-glass" onclick="triggerUpload()">⬆ Upload</button>
       <button class="btn-glass" onclick="exportPDF()">⬇ PDF</button>
       <button class="btn-glass" onclick="toggleToolbar()" id="toolbarToggle">🎨</button>
@@ -720,15 +722,14 @@ body.single-page.view-only #presentationBadge { background:#f59e0b; color:#000; 
 <div id="shareModal" class="shortcutsModal">
   <div class="shareContent">
     <h2>➕ Add a member</h2>
-    <p>Scan this QR code on the other device. It will open this same app and join this room automatically.</p>
+    <p>Scan this QR code on the other device. It will open this same app and request to join this room. You must approve them below.</p>
     <div id="qrBox" class="qrBox"></div>
     <div class="shareLinkRow">
       <input id="shareLink" readonly onclick="this.select()" />
       <button onclick="copyShareLink()">Copy</button>
     </div>
     <div class="shareNote">
-      ⚠️ Once joined, the member stays connected <b>permanently</b> — until you reject/remove them
-      or they leave the room themselves.
+      ⚠️ The other device will send a <b>join request</b>. You must <b>approve</b> it here before they can sync.
     </div>
     <button class="btn-primary" onclick="closeShareModal()">Done</button>
   </div>
@@ -834,6 +835,12 @@ function showSaveStatus(status) {
     clearTimeout(_saveStatusTimer);
     _saveStatusTimer = setTimeout(() => { el.textContent = ''; }, 1500);
   }
+}
+
+let _saveDebounceTimer;
+function debouncedSaveApp(delay = 400) {
+  clearTimeout(_saveDebounceTimer);
+  _saveDebounceTimer = setTimeout(saveApp, delay);
 }
 
 function serializeApp() {
@@ -947,6 +954,57 @@ function make1x1White() {
   return cv.toDataURL('image/png');
 }
 
+function exportData() {
+  try {
+    const data = serializeApp();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'codebreaker-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 100);
+    showToast('Backup downloaded', 'success');
+  } catch (e) {
+    console.error(e);
+    showToast('Export failed: ' + e.message, 'error');
+  }
+}
+function importData() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json';
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!data || !Array.isArray(data.documents)) {
+        throw new Error('Invalid backup file format');
+      }
+      if (!confirm('This will REPLACE all your current data with the backup.\n\nContinue?')) return;
+      app.folders = data.folders || [];
+      app.documents = data.documents || [];
+      app.theme = data.theme || 'dark';
+      if (data.toolState) Object.assign(toolState, data.toolState);
+      document.documentElement.dataset.theme = app.theme;
+      hydrateImages();
+      await saveApp();
+      currentDocId = null;
+      currentFolderId = null;
+      pageInstances = {};
+      activePageId = null;
+      goHome();
+      showToast('Backup imported successfully', 'success');
+    } catch (e) {
+      console.error(e);
+      showToast('Import failed: ' + e.message, 'error');
+    }
+  };
+  input.click();
+}
+
 function setActiveTool(name) {
   if (mode === 'view' && name !== 'laser') return;
   toolState.tool = name;
@@ -1050,10 +1108,7 @@ function copySelection() {
     inst = pageInstances[activePageId];
     if (inst) updateSidebarActive();
   }
-  if (!inst) {
-    showToast('Open a document first', 'error');
-    return false;
-  }
+  if (!inst) { showToast('Open a document first', 'error'); return false; }
   const pageSelected = inst.selection.includes(inst.pageElement);
   const otherEls = inst.selection.filter(el => el !== inst.pageElement);
   const forgivingPageCopy = !pageSelected && otherEls.length === 0 && inst.pg.baseDataUrl && !inst.pg.blankImage;
@@ -1063,17 +1118,12 @@ function copySelection() {
   let didCopy = false;
 
   if ((pageSelected || forgivingPageCopy) && inst.pg.baseDataUrl && !inst.pg.blankImage) {
-    pageImageClipboard = {
-      dataUrl: inst.pg.baseDataUrl,
-      width: inst.pg.width,
-      height: inst.pg.height
-    };
+    pageImageClipboard = { dataUrl: inst.pg.baseDataUrl, width: inst.pg.width, height: inst.pg.height };
     didCopy = true;
   }
   if (otherEls.length > 0) {
     annotationClipboard = otherEls.map(el => {
-      const c = {...el};
-      delete c._img;
+      const c = {...el}; delete c._img;
       if (c.points) c.points = c.points.map(p => ({...p}));
       return c;
     });
@@ -1132,11 +1182,7 @@ function pasteClipboard() {
   inst.save();
   inst.render();
   renderSidebar();
-
-  const parts = [];
-  if (willPasteImage) parts.push('page image');
-  if (willPasteEls) parts.push(`${annotationClipboard.length} annotation(s)`);
-  showToast(parts.join(' + ') + ' pasted', 'success');
+  showToast('Pasted', 'success');
   return true;
 }
 
@@ -1199,10 +1245,7 @@ function toggleZoomLock() {
   if (!doc) return;
   doc.zoomLocked = !doc.zoomLocked;
   updateZoomLockUI();
-  showToast(
-    doc.zoomLocked ? '🔒 Zoom buttons locked — Ctrl +/− still works' : '🔓 Zoom unlocked',
-    'success'
-  );
+  showToast(doc.zoomLocked ? '🔒 Zoom buttons locked' : '🔓 Zoom unlocked', 'success');
   saveApp();
 }
 function updateZoomLockUI() {
@@ -1212,7 +1255,6 @@ function updateZoomLockUI() {
   if (btn) {
     btn.textContent = locked ? '🔒' : '🔓';
     btn.classList.toggle('locked', locked);
-    btn.title = locked ? 'Unlock zoom buttons (Z) — Ctrl +/− still works' : 'Lock zoom buttons (Z)';
   }
   ['zoomInBtn', 'zoomOutBtn', 'zoomResetBtn'].forEach(id => {
     const el = document.getElementById(id);
@@ -1351,7 +1393,7 @@ function renderDocument() {
   scroll.innerHTML = ''; pageInstances = {};
   if (doc.pages.length === 0) {
     scroll.innerHTML = `<div class="noPages">
-      <div class="big">📄</div><p>Upload a PDF or image to start annotating. You can also drag &amp; drop files here, or paste an image with Ctrl+V.</p>
+      <div class="big">📄</div><p>Upload a PDF or image to start annotating.</p>
       <button class="btn-primary" onclick="triggerUpload()">⬆ Upload File</button>
     </div>`;
     renderSidebar(); return;
@@ -1501,6 +1543,68 @@ function drawElement(ctx, el) {
   ctx.restore();
 }
 
+function renderPageThumbnail(pg, canvas) {
+  if (!canvas) return;
+  const W = 130, H = 180;
+  const aspect = (pg.width && pg.height) ? (pg.width / pg.height) : 0.707;
+  let tw, th;
+  if (aspect > W / H) { tw = W; th = Math.round(W / aspect); }
+  else { th = H; tw = Math.round(H * aspect); }
+  if (tw < 10) tw = 10;
+  if (th < 10) th = 10;
+  const DPR = 2;
+  canvas.width = tw * DPR;
+  canvas.height = th * DPR;
+  canvas.style.width = tw + 'px';
+  canvas.style.height = th + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, tw, th);
+
+  const inst = pageInstances[pg.id];
+  if (inst) {
+    const pe = inst.pageElement;
+    const pageW = pe.x2 - pe.x1;
+    const pageH = pe.y2 - pe.y1;
+    if (pageW <= 0 || pageH <= 0) return;
+    const scale = Math.min(tw / pageW, th / pageH);
+    const offsetX = (tw - pageW * scale) / 2;
+    const offsetY = (th - pageH * scale) / 2;
+    ctx.save();
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+    ctx.translate(-pe.x1, -pe.y1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(pe.x1, pe.y1, pageW, pageH);
+    if (!pg.blankImage && inst.pageImg && inst.pageImg.complete) {
+      ctx.drawImage(inst.pageImg, pe.x1, pe.y1, pageW, pageH);
+    }
+    if (!pg.annotationsHidden) {
+      for (const el of inst.elements) {
+        try { drawElement(ctx, el); } catch (_) {}
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  if (pg.baseDataUrl && !pg.blankImage) {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(tw / img.width, th / img.height);
+        const dx = (tw - img.width * scale) / 2;
+        const dy = (th - img.height * scale) / 2;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(img, dx, dy, img.width * scale, img.height * scale);
+      } catch (_) {}
+    };
+    img.src = pg.baseDataUrl;
+  }
+}
+
 class PageInstance {
   constructor(pg, block) {
     this.pg = pg;
@@ -1529,7 +1633,7 @@ class PageInstance {
 
     this.pageImg = new Image();
     this.pageImg.src = pg.baseDataUrl || make1x1White();
-    this.pageImg.onload = () => this.render();
+    this.pageImg.onload = () => { this.render(); this.updateThumbnail(); };
 
     this.selection = [];
     this.selected = null;
@@ -1546,9 +1650,13 @@ class PageInstance {
     this._currentTool = null;
 
     this.undoStack.push(this._snapshot());
-
     this.attachEvents();
     if (this.pageImg.complete) this.render();
+  }
+
+  updateThumbnail() {
+    const thumb = document.querySelector(`.pgThumb[data-page-id="${this.pg.id}"] .thumbCanvas`);
+    if (thumb) renderPageThumbnail(this.pg, thumb);
   }
 
   setSelection(arr) {
@@ -1571,10 +1679,7 @@ class PageInstance {
     const rect = this.canvas.getBoundingClientRect();
     const sx = this.layout.CW / rect.width;
     const sy = this.layout.CH / rect.height;
-    return {
-      x: (e.clientX - rect.left) * sx,
-      y: (e.clientY - rect.top) * sy
-    };
+    return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
   }
 
   attachEvents() {
@@ -1620,7 +1725,7 @@ class PageInstance {
     };
     this.setSelection([this.pageElement]);
     this.pushUndo(); this.save(); this.render();
-    showToast('Page position & size reset', 'success');
+    showToast('Page reset', 'success');
   }
 
   getResizeHandles(el) {
@@ -1645,9 +1750,6 @@ class PageInstance {
     const w = pe.x2 - pe.x1, h = pe.y2 - pe.y1;
     if (w <= 0 || h <= 0) return;
     ctx.save();
-    ctx.shadowColor = 'rgba(0,0,0,0.42)';
-    ctx.shadowBlur = 22;
-    ctx.shadowOffsetY = 6;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(pe.x1, pe.y1, w, h);
     ctx.restore();
@@ -1733,12 +1835,9 @@ class PageInstance {
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
       ctx.strokeStyle = `rgba(${color.r},${color.g},${color.b},${alpha})`;
-      ctx.shadowColor = `rgba(${color.r},${color.g},${color.b},${alpha})`;
-      ctx.shadowBlur = size * 3;
       ctx.lineWidth = size;
       ctx.stroke();
     }
-    ctx.shadowBlur = 0;
   }
   startLaserAnim() {
     if (this._laserRAF) return;
@@ -1868,10 +1967,7 @@ class PageInstance {
             this._resizeHandle = h.name;
             this._resizeStart = {
               x: p.x, y: p.y,
-              snap: {
-                x1: sel.x1, y1: sel.y1, x2: sel.x2, y2: sel.y2,
-                size: sel.size
-              }
+              snap: { x1: sel.x1, y1: sel.y1, x2: sel.x2, y2: sel.y2, size: sel.size }
             };
             return;
           }
@@ -1896,8 +1992,7 @@ class PageInstance {
           this._moveStart = {
             x: p.x, y: p.y,
             snapshots: this.selection.map(el => ({
-              el,
-              x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2,
+              el, x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2,
               points: el.points ? el.points.map(pt => ({...pt})) : null
             }))
           };
@@ -1920,9 +2015,7 @@ class PageInstance {
           this._moveStart = {
             x: p.x, y: p.y,
             snapshots: this.selection.map(el => ({
-              el,
-              x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2,
-              points: null
+              el, x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2, points: null
             }))
           };
           this.render();
@@ -2291,7 +2384,10 @@ class PageInstance {
     this.pg.elements = this.elements.map(el => { const c = {...el}; delete c._img; return c; });
     this.pg.pageElement = {...this.pageElement};
     clearTimeout(this._t);
-    this._t = setTimeout(() => saveApp(), 400);
+    this._t = setTimeout(() => {
+      saveApp();
+      this.updateThumbnail();
+    }, 400);
   }
 }
 
@@ -2322,21 +2418,15 @@ async function handleSystemImagePaste(dataUrl) {
   const doc = getCurrentDoc();
   if (!doc) return false;
   const inst = ensureActiveInstance();
-  if (inst) {
-    await pasteImageElement(inst, dataUrl);
-    return true;
-  }
+  if (inst) { await pasteImageElement(inst, dataUrl); return true; }
   if (doc.pages.length === 0) {
     const im = new Image();
     await new Promise(r => { im.onload = r; im.onerror = r; im.src = dataUrl; });
     const newPage = {
-      id: uid(),
-      baseDataUrl: dataUrl,
+      id: uid(), baseDataUrl: dataUrl,
       width: im.naturalWidth || 800,
       height: im.naturalHeight || 1131,
-      elements: [],
-      pageElement: null,
-      blankImage: false
+      elements: [], pageElement: null, blankImage: false
     };
     doc.pages.push(newPage);
     activePageId = newPage.id;
@@ -2424,8 +2514,8 @@ function renderSidebar() {
   list.className = 'sbThumbList';
   sb.appendChild(list);
 
-  const thumbWidth = 150;
-  const thumbHeightMax = 200;
+  const thumbWidth = 130;
+  const thumbHeightMax = 180;
 
   doc.pages.forEach((pg, idx) => {
     const thumb = document.createElement('div');
@@ -2438,7 +2528,8 @@ function renderSidebar() {
     const frame = document.createElement('div');
     frame.className = 'thumbFrame';
 
-    if (pg.blankImage || !pg.baseDataUrl) {
+    const isEmpty = pg.blankImage && (!pg.elements || pg.elements.length === 0);
+    if (isEmpty) {
       const aspect = (pg.width && pg.height) ? (pg.width / pg.height) : 0.707;
       let w = thumbWidth, h = w / aspect;
       if (h > thumbHeightMax) { h = thumbHeightMax; w = h * aspect; }
@@ -2448,12 +2539,10 @@ function renderSidebar() {
       shape.style.height = h + 'px';
       frame.appendChild(shape);
     } else {
-      const img = document.createElement('img');
-      img.className = 'thumbImg';
-      img.src = pg.baseDataUrl;
-      img.draggable = false;
-      img.style.maxHeight = thumbHeightMax + 'px';
-      frame.appendChild(img);
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.className = 'thumbCanvas';
+      frame.appendChild(thumbCanvas);
+      requestAnimationFrame(() => renderPageThumbnail(pg, thumbCanvas));
     }
     thumb.appendChild(frame);
 
@@ -2487,12 +2576,13 @@ function renderSidebar() {
 
     thumb.addEventListener('click', (e) => {
       if (thumb._suppressClick) { thumb._suppressClick = false; return; }
+      if (e.target.closest('input, button')) return;
       handleThumbClick(pg.id, idx, e);
     });
 
     thumb.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if (e.target.closest('button')) return;
+      if (e.target.closest('button, input')) return;
       startThumbDrag(thumb, e, doc, idx);
     });
 
@@ -2569,13 +2659,8 @@ function addBlankPage() {
   }
 
   const newPage = {
-    id: uid(),
-    baseDataUrl: make1x1White(),
-    width: W,
-    height: H,
-    elements: [],
-    pageElement: null,
-    blankImage: true
+    id: uid(), baseDataUrl: make1x1White(),
+    width: W, height: H, elements: [], pageElement: null, blankImage: true
   };
 
   doc.pages.push(newPage);
@@ -2596,7 +2681,7 @@ function addBlankPage() {
 }
 
 async function deleteSinglePage(pageId) {
-  if (!confirm('Delete this page completely?\n\nTip: to only blank the page image, select the page in the canvas and press Delete.')) return;
+  if (!confirm('Delete this page completely?')) return;
   const doc = getCurrentDoc(); if (!doc) return;
   const idx = doc.pages.findIndex(p => p.id === pageId);
   if (idx < 0) return;
@@ -2625,15 +2710,12 @@ async function deleteSelectedPages() {
   if (!doc || selectedPages.size === 0) return;
 
   const count = selectedPages.size;
-  const msg = `Delete ${count} selected page${count !== 1 ? 's' : ''}?\n\nThe page${count !== 1 ? 's' : ''} will be removed and remaining pages renumbered.`;
-  if (!confirm(msg)) return;
+  if (!confirm(`Delete ${count} selected page${count !== 1 ? 's' : ''}?`)) return;
 
   const idsToDelete = new Set(selectedPages);
   const snapshots = [];
   doc.pages.forEach((pg, i) => {
-    if (idsToDelete.has(pg.id)) {
-      snapshots.push({ page: deepClonePage(pg), index: i });
-    }
+    if (idsToDelete.has(pg.id)) snapshots.push({ page: deepClonePage(pg), index: i });
   });
   snapshots.sort((a, b) => b.index - a.index);
   snapshots.forEach(s => {
@@ -2685,8 +2767,7 @@ function togglePageAnnotations(pageId) {
   const pg = doc.pages.find(p => p.id === pageId); if (!pg) return;
   pg.annotationsHidden = !pg.annotationsHidden;
   const inst = pageInstances[pageId];
-  if (inst) inst.render();
-  renderSidebar();
+  if (inst) { inst.render(); inst.updateThumbnail(); }
   saveApp();
 }
 
@@ -2797,12 +2878,9 @@ async function loadPDF(file, doc) {
     cv.width = vp.width; cv.height = vp.height;
     await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
     doc.pages.push({
-      id: uid(),
-      baseDataUrl: cv.toDataURL('image/jpeg', 0.78),
+      id: uid(), baseDataUrl: cv.toDataURL('image/jpeg', 0.78),
       width: cv.width, height: cv.height,
-      elements: [],
-      pageElement: null,
-      blankImage: false
+      elements: [], pageElement: null, blankImage: false
     });
   }
   return pdf.numPages;
@@ -2814,9 +2892,7 @@ async function loadImage(file, doc) {
   doc.pages.push({
     id: uid(), baseDataUrl: dataUrl,
     width: img.naturalWidth, height: img.naturalHeight,
-    elements: [],
-    pageElement: null,
-    blankImage: false
+    elements: [], pageElement: null, blankImage: false
   });
 }
 
@@ -2857,6 +2933,8 @@ function initDragDrop() {
     }
     if (count > 0) { await saveApp(); renderDocument(); showToast(`Added ${count} page(s)`, 'success'); }
   });
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => e.preventDefault());
 }
 
 function enterPresentation() {
@@ -3157,6 +3235,7 @@ window.addEventListener('firebase-ready', () => {
 });
 
 let roomInfo = { ownerId: null, members: {}, connected: false };
+let roomPending = {};
 let syncReady = false;
 let applyingRemote = false;
 let deferredRemote = null;
@@ -3167,6 +3246,7 @@ let lastAppliedRemote = 0;
 let pendingJoin = false;
 let wasMember = false;
 let joining = false;
+let notifiedPending = false;
 
 function _stateFp(s) {
   let v = 0;
@@ -3224,8 +3304,7 @@ async function claimOwnership(pwd) {
   try {
     await fb.set(fb.ref(fb.db, ROOM_PATH + '/ownerId'), MY_ID);
     await fb.set(fb.ref(fb.db, ROOM_PATH + '/members/' + MY_ID), {
-      name: MY_NAME,
-      role: 'owner',
+      name: MY_NAME, role: 'owner',
       joinedAt: existing && existing.joinedAt ? existing.joinedAt : now,
       lastSeen: now
     });
@@ -3271,6 +3350,7 @@ document.addEventListener('pointercancel', () => { window._pointerBusy = false; 
 
 function isMember() { return !!(roomInfo.members && roomInfo.members[MY_ID]); }
 function isOwner()  { return roomInfo.ownerId === MY_ID; }
+function isPending(){ return !!(roomPending && roomPending[MY_ID]); }
 
 function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
@@ -3298,9 +3378,7 @@ async function pushState() {
   lastLocalUpdate = updatedAt;
   try {
     await fb.set(fb.ref(fb.db, ROOM_PATH + '/state'), {
-      updatedAt,
-      updatedBy: MY_ID,
-      data: serializeApp()
+      updatedAt, updatedBy: MY_ID, data: serializeApp()
     });
     updateSyncUI();
   } catch (err) { console.warn('push failed', err); }
@@ -3395,7 +3473,12 @@ async function initSync() {
     roomInfo.members = snap.val() || {};
     const me = !!roomInfo.members[MY_ID];
     if (me) {
-      wasMember = true;
+      if (!wasMember) {
+        wasMember = true;
+        syncReady = true;
+        adoptRemoteState();
+        showToast('✅ You have been approved!', 'success');
+      }
     } else if (wasMember) {
       wasMember = false;
       syncReady = false;
@@ -3404,6 +3487,17 @@ async function initSync() {
     renderMembers();
     updateSyncUI();
     maybeAutoJoin();
+  });
+
+  onValue(ref(db, ROOM_PATH + '/pending'), snap => {
+    roomPending = snap.val() || {};
+    if (roomPending[MY_ID] && !isMember() && !notifiedPending) {
+      notifiedPending = true;
+      showToast('⏳ Your join request is pending approval', 'success');
+    }
+    if (!roomPending[MY_ID]) notifiedPending = false;
+    renderPendingRequests();
+    updateSyncUI();
   });
 
   onValue(ref(db, ROOM_PATH + '/state'), snap => {
@@ -3439,6 +3533,7 @@ async function initSync() {
   startHeartbeat();
   updateSyncUI();
   renderMembers();
+  renderPendingRequests();
 }
 
 async function maybeAutoJoin() {
@@ -3447,23 +3542,24 @@ async function maybeAutoJoin() {
   const fb = FB || await fbReady;
   if (!fb) return;
   if (isMember()) { pendingJoin = false; await adoptRemoteState(); return; }
+  if (isPending()) { pendingJoin = false; return; }
   joining = true;
   try {
     let n = null;
-    try { n = prompt('Enter your name to join the room:', MY_NAME); } catch (_) {}
+    try { n = prompt('Enter your name to request joining:', MY_NAME); } catch (_) {}
     if (n && n.trim()) {
       MY_NAME = n.trim().slice(0, 30);
       localStorage.setItem('cb_device_name', MY_NAME);
     }
-    await fb.set(fb.ref(fb.db, ROOM_PATH + '/members/' + MY_ID), {
-      name: MY_NAME, role: 'member', joinedAt: Date.now(), lastSeen: Date.now()
+    await fb.set(fb.ref(fb.db, ROOM_PATH + '/pending/' + MY_ID), {
+      name: MY_NAME, requestedAt: Date.now()
     });
     pendingJoin = false;
-    showToast('Joined the room — syncing…', 'success');
-    await adoptRemoteState();
+    notifiedPending = true;
+    showToast('Request sent — waiting for owner approval', 'success');
   } catch (err) {
-    console.warn('join failed', err);
-    showToast('Join failed', 'error');
+    console.warn('join request failed', err);
+    showToast('Join request failed', 'error');
   } finally { joining = false; }
 }
 
@@ -3482,7 +3578,7 @@ async function adoptRemoteState() {
 }
 
 async function joinRoom() {
-  if (isMember()) return;
+  if (isMember() || isPending()) return;
   if (!roomInfo.ownerId) return showToast('Room is still initialising…', 'error');
   pendingJoin = true;
   await maybeAutoJoin();
@@ -3490,7 +3586,7 @@ async function joinRoom() {
 
 async function leaveRoom() {
   if (!isMember()) return;
-  if (isOwner()) return showToast('Owner cannot leave — transfer ownership first by having someone enter the password', 'error');
+  if (isOwner()) return showToast('Owner cannot leave — transfer ownership first', 'error');
   if (!confirm('Leave this room? You will stop syncing and lose access.')) return;
   const fb = FB || await fbReady;
   try {
@@ -3502,12 +3598,40 @@ async function leaveRoom() {
 
 async function removeMember(id) {
   if (!isOwner() || id === MY_ID) return;
-  if (!confirm('Reject and remove this member? Their access ends immediately.')) return;
+  if (!confirm('Reject and remove this member?')) return;
   const fb = FB || await fbReady;
   try {
     await fb.remove(fb.ref(fb.db, ROOM_PATH + '/members/' + id));
     showToast('Member removed', 'success');
   } catch (err) { console.warn(err); showToast('Failed to remove', 'error'); }
+}
+
+async function approvePending(id) {
+  if (!isOwner()) return;
+  const fb = FB || await fbReady;
+  if (!fb) return;
+  const p = roomPending[id];
+  if (!p) return;
+  try {
+    await fb.set(fb.ref(fb.db, ROOM_PATH + '/members/' + id), {
+      name: p.name || 'Member',
+      role: 'member',
+      joinedAt: Date.now(),
+      lastSeen: Date.now()
+    });
+    await fb.remove(fb.ref(fb.db, ROOM_PATH + '/pending/' + id));
+    showToast('Member approved', 'success');
+  } catch (err) { console.warn(err); showToast('Approve failed', 'error'); }
+}
+
+async function rejectPending(id) {
+  if (!isOwner()) return;
+  const fb = FB || await fbReady;
+  if (!fb) return;
+  try {
+    await fb.remove(fb.ref(fb.db, ROOM_PATH + '/pending/' + id));
+    showToast('Request rejected', 'success');
+  } catch (err) { console.warn(err); showToast('Reject failed', 'error'); }
 }
 
 function startHeartbeat() {
@@ -3535,11 +3659,12 @@ function updateSyncUI() {
     if (!roomInfo.connected) label.textContent = 'Connecting…';
     else if (isOwner()) label.textContent = 'Live · you are the owner';
     else if (isMember()) label.textContent = 'Live · synced';
+    else if (isPending()) label.textContent = '⏳ Waiting for owner approval';
     else if (roomInfo.ownerId) label.textContent = 'Not joined';
     else label.textContent = 'Waiting for owner';
   }
   if (shareBtn) shareBtn.style.display = isOwner() ? '' : 'none';
-  if (joinBtn) joinBtn.style.display = (!isMember() && roomInfo.ownerId) ? '' : 'none';
+  if (joinBtn) joinBtn.style.display = (!isMember() && !isPending() && roomInfo.ownerId) ? '' : 'none';
   if (leaveBtn) leaveBtn.style.display = (isMember() && !isOwner()) ? '' : 'none';
   if (claimBtn) claimBtn.style.display = isOwner() ? 'none' : '';
 }
@@ -3551,15 +3676,11 @@ function renderMembers() {
   const ids = Object.keys(members);
 
   if (!roomInfo.ownerId && ids.length === 0) {
-    el.innerHTML = `<div class="membersEmpty">
-      🔑 No owner yet. Click <b>Become Owner</b> and enter the password to set up this room.
-    </div>`;
+    el.innerHTML = `<div class="membersEmpty">🔑 No owner yet. Click <b>Become Owner</b> and enter the password to set up this room.</div>`;
     return;
   }
   if (ids.length === 0) {
-    el.innerHTML = `<div class="membersEmpty">
-      No members yet — the owner can click <b>Add Member</b> and share the QR.
-    </div>`;
+    el.innerHTML = `<div class="membersEmpty">No members yet — the owner can click <b>Add Member</b> and share the QR.</div>`;
     return;
   }
 
@@ -3594,7 +3715,7 @@ function renderMembers() {
     if (isOwner() && !isMe) {
       const b = document.createElement('button');
       b.className = 'memberBtn danger';
-      b.textContent = 'Reject';
+      b.textContent = 'Remove';
       b.onclick = () => removeMember(id);
       card.appendChild(b);
     } else if (isMe && !own) {
@@ -3605,6 +3726,45 @@ function renderMembers() {
       card.appendChild(b);
     }
     el.appendChild(card);
+  }
+}
+
+function renderPendingRequests() {
+  const section = document.getElementById('pendingSection');
+  const list = document.getElementById('pendingList');
+  if (!section || !list) return;
+  const ids = Object.keys(roomPending || {});
+  if (!isOwner() || ids.length === 0) {
+    section.classList.remove('show');
+    return;
+  }
+  section.classList.add('show');
+  list.innerHTML = '';
+  for (const id of ids) {
+    const p = roomPending[id] || {};
+    const card = document.createElement('div');
+    card.className = 'memberCard';
+    card.innerHTML = `
+      <div class="memberAvatar">${escapeHtml((p.name || '?').trim().charAt(0).toUpperCase() || '?')}</div>
+      <div class="memberInfo">
+        <div class="memberName">
+          <span>${escapeHtml(p.name || 'Unknown device')}</span>
+          <span class="memberBadge pending">Pending</span>
+        </div>
+        <div class="memberMeta">requested ${formatDate(p.requestedAt)}</div>
+      </div>
+    `;
+    const approve = document.createElement('button');
+    approve.className = 'memberBtn approve';
+    approve.textContent = '✓ Approve';
+    approve.onclick = () => approvePending(id);
+    card.appendChild(approve);
+    const reject = document.createElement('button');
+    reject.className = 'memberBtn danger';
+    reject.textContent = '✕ Reject';
+    reject.onclick = () => rejectPending(id);
+    card.appendChild(reject);
+    list.appendChild(card);
   }
 }
 
