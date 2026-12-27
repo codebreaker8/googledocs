@@ -1,0 +1,2576 @@
+'use strict';
+
+import { icon } from './icons.js';
+import { showToast, promptModal, confirmModal } from './ui-modals.js';
+import {
+  loadAllLocal,
+  putMeta,
+  putFolder,
+  deleteFolderLocal,
+  putDocMeta,
+  deleteDocLocal,
+  putPageMeta,
+  putPageElements,
+  putPageImage,
+  deletePageLocal,
+  saveFullSnapshotLocal,
+  getPageImage,
+} from './storage.js';
+import {
+  initFirebaseSync,
+  connectToRoom,
+  getSyncInfo,
+  RECOMMENDED_RTDB_RULES,
+  CLIENT_ID,
+  pushFolder,
+  deleteFolderRemote,
+  pushDocMeta,
+  deleteDocRemote,
+  pushPageMeta,
+  pushPageElements,
+  pushPageImage,
+  deletePageRemote,
+  fetchPageImageRemote,
+  fetchDocElementsRemote,
+  watchDocumentElements,
+  unwatchDocumentElements,
+  pushEntireWorkspace,
+} from './firebase-sync.js';
+import {
+  PageInstance,
+  buildPageBlock,
+  drawElement,
+  getBounds,
+  make1x1White,
+} from './canvas-engine.js';
+
+if (window.pdfjsLib) {
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
+
+const $ = (id) => document.getElementById(id);
+const $$ = (sel, ctx = document) => Array.from((ctx || document).querySelectorAll(sel));
+const IS_MOBILE =
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  window.innerWidth < 768;
+
+let app = {
+  theme: 'dark',
+  room: 'public',
+  folders: [],
+  documents: [],
+  toolState: null,
+};
+
+let currentFolderId = null;
+let currentDocId = null;
+let activePageId = null;
+let pageInstances = {};
+let mode = 'edit';
+let singlePageIdx = 0;
+let shiftHeld = false;
+let annotationClipboard = [];
+let pageImageClipboard = null;
+let _zoomLockToastT = 0;
+let selectedPages = new Set();
+let selectedPagesAnchor = -1;
+let pageDeleteHistory = [];
+let homeFilter = 'all';
+let homeSearch = '';
+let _mobileGesture = null;
+let _spacePrevTool = null;
+let _saveStatusTimer = null;
+
+const toolState = {
+  tool: 'select',
+  color: '#ff6b6b',
+  fillColor: '#3b82f6',
+  fill: false,
+  strokeWidth: 3,
+  strokeStyle: 'solid',
+  locked: false,
+  laserColor: '#ef4444',
+  laserSize: 4,
+  laserFade: 700,
+  laserMode: 'trail',
+  eraserMode: 'full',
+};
+
+if (IS_MOBILE) document.body.classList.add('is-mobile');
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function getCurrentDoc() {
+  return app.documents.find((d) => d.id === currentDocId) || null;
+}
+
+function formatRelative(ts) {
+  if (!ts) return 'Just now';
+  const diff = Math.max(0, Date.now() - ts);
+  const s = Math.floor(diff / 1000);
+  if (s < 45) return 'Just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+function showSaveStatus(label, state = '') {
+  const el = $('saveStatus');
+  if (!el) return;
+  el.textContent = label;
+  el.style.color =
+    state === 'ok'
+      ? 'var(--success)'
+      : state === 'err'
+      ? 'var(--danger)'
+      : 'var(--text-dim)';
+  if (state === 'ok') {
+    clearTimeout(_saveStatusTimer);
+    _saveStatusTimer = setTimeout(() => {
+      el.textContent = '';
+    }, 1800);
+  }
+}
+
+function renderStaticIcons() {
+  const themeIcon = app.theme === 'dark' ? icon('sun') : icon('moon');
+  ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((id) => {
+    const el = $(id);
+    if (el) el.innerHTML = themeIcon;
+  });
+  ['homeShortcutsBtn', 'folderShortcutsBtn', 'docShortcutsBtn'].forEach((id) => {
+    const el = $(id);
+    if (el) el.innerHTML = icon('keyboard');
+  });
+  $('searchIconSlot').innerHTML = icon('search', 'ic-sm');
+  $('btnExportBackup').innerHTML = `${icon('download', 'ic-sm')}<span>Export</span>`;
+  $('btnImportBackup').innerHTML = `${icon('upload', 'ic-sm')}<span>Import</span>`;
+  $('btnNewFolder').innerHTML = `${icon('folderPlus', 'ic-sm')}<span>New Folder</span>`;
+  $('btnNewDocHome').innerHTML = `${icon('filePlus', 'ic-sm')}<span>New Document</span>`;
+  $('btnNewDocFolder').innerHTML = `${icon('filePlus', 'ic-sm')}<span>New Document</span>`;
+  $('folderBackBtn').innerHTML = icon('back');
+  $('docBackBtn').innerHTML = icon('back');
+  $('zoomOutBtn').innerHTML = icon('minus', 'ic-sm');
+  $('zoomInBtn').innerHTML = icon('plus', 'ic-sm');
+  $('zoomResetBtn').innerHTML = icon('reset', 'ic-sm');
+  $('zoomLockBtn').innerHTML = icon('unlock', 'ic-sm');
+  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span>Upload</span>`;
+  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>PDF</span>`;
+  $('toolbarToggle').innerHTML = icon('sliders', 'ic-sm');
+  $('btnPresent').innerHTML = `${icon('play', 'ic-sm')}<span>Present</span>`;
+  $('btnViewMode').innerHTML = `${icon('eye', 'ic-sm')}<span>View</span>`;
+  $('sidebarToggle').innerHTML = icon('sidebar');
+
+  // Toolbar tool icons
+  const toolIcons = {
+    select: 'cursor',
+    pan: 'hand',
+    pen: 'pen',
+    highlighter: 'highlighter',
+    eraser: 'eraser',
+    laser: 'laser',
+    rect: 'rect',
+    ellipse: 'ellipse',
+    line: 'line',
+    arrow: 'arrow',
+    sticky: 'sticky',
+    image: 'image',
+  };
+  Object.entries(toolIcons).forEach(([tool, icName]) => {
+    const btn = document.querySelector(`.toolBtn[data-tool="${tool}"]`);
+    if (btn) btn.innerHTML = icon(icName);
+  });
+  $('lockBtn').innerHTML = toolState.locked ? icon('lock') : icon('unlock');
+  $('fillToggle').innerHTML = icon('fill');
+  $('btnUndo').innerHTML = icon('undo');
+  $('btnRedo').innerHTML = icon('redo');
+  $('btnClearPage').innerHTML = icon('trash');
+  $('btnPrevSingle').innerHTML = icon('back');
+  $('btnNextSingle').innerHTML = icon('next');
+  $('btnExitSingle').innerHTML = icon('close');
+  $('syncModalClose').innerHTML = icon('close');
+  $('shortcutsCloseBtn').innerHTML = icon('close');
+  $('btnCopyRoomLink').innerHTML = `${icon('copy', 'ic-sm')}<span>Copy</span>`;
+  $('rulesCodeBlock').textContent = RECOMMENDED_RTDB_RULES;
+}
+
+function updateThemeUI() {
+  document.documentElement.dataset.theme = app.theme;
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content', app.theme === 'dark' ? '#0b0f17' : '#f5f7fa');
+  }
+  const themeIcon = app.theme === 'dark' ? icon('sun') : icon('moon');
+  ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((id) => {
+    const el = $(id);
+    if (el) el.innerHTML = themeIcon;
+  });
+}
+
+async function toggleTheme() {
+  app.theme = app.theme === 'dark' ? 'light' : 'dark';
+  updateThemeUI();
+  await putMeta('theme', app.theme);
+}
+
+function persistToolState() {
+  putMeta('toolState', {
+    color: toolState.color,
+    fillColor: toolState.fillColor,
+    fill: toolState.fill,
+    strokeWidth: toolState.strokeWidth,
+    strokeStyle: toolState.strokeStyle,
+    locked: toolState.locked,
+    laserColor: toolState.laserColor,
+    laserSize: toolState.laserSize,
+    laserFade: toolState.laserFade,
+    laserMode: toolState.laserMode,
+    eraserMode: toolState.eraserMode,
+  }).catch(() => {});
+}
+
+// ---------- Cloud Sync UI & Handlers ----------
+
+function updateSyncUI({ state, error, room }) {
+  const shortLabel = {
+    connecting: 'Connecting',
+    online: 'Live Sync',
+    syncing: 'Syncing…',
+    local: 'Local Mode',
+    error: 'Offline',
+  }[state] || 'Local Mode';
+
+  [
+    ['homeSyncBtn', 'homeSyncLabel'],
+    ['folderSyncBtn', 'folderSyncLabel'],
+    ['docSyncBtn', 'docSyncLabel'],
+  ].forEach(([btnId, lblId]) => {
+    const btn = $(btnId);
+    const lbl = $(lblId);
+    if (btn) btn.dataset.state = state;
+    if (lbl) lbl.textContent = btnId === 'docSyncBtn' && state === 'online' ? 'Live' : shortLabel;
+  });
+
+  const banner = $('syncBanner');
+  const title = $('syncBannerTitle');
+  const desc = $('syncBannerDesc');
+  if (banner && title && desc) {
+    banner.dataset.state = state;
+    if (state === 'online') {
+      title.textContent = 'Connected — Live Cloud Sync Active';
+      desc.textContent = `Room "${room}" on sync-app-7a7b8 syncs across all devices in real time.`;
+    } else if (state === 'syncing') {
+      title.textContent = 'Syncing changes…';
+      desc.textContent = `Updating room "${room}" on Firebase Realtime Database.`;
+    } else if (state === 'connecting') {
+      title.textContent = 'Connecting to Firebase…';
+      desc.textContent = `Joining room "${room}" on sync-app-7a7b8.`;
+    } else if (state === 'local') {
+      title.textContent = 'Local Mode (Database rules restricted)';
+      desc.textContent =
+        error ||
+        'Your work saves instantly in this browser. Publish the rules below in Firebase Console to enable live sync for everyone.';
+      const details = $('rulesHintDetails');
+      if (details) details.open = true;
+    } else {
+      title.textContent = 'Offline — Using Local Storage';
+      desc.textContent = error || 'Changes are cached locally and will sync when back online.';
+    }
+  }
+
+  const linkInput = $('syncShareLink');
+  if (linkInput) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', room || app.room);
+    linkInput.value = url.toString();
+  }
+  const roomInput = $('syncRoomInput');
+  if (roomInput && document.activeElement !== roomInput) {
+    roomInput.value = room || app.room;
+  }
+}
+
+function openSyncModal() {
+  updateSyncUI(getSyncInfo());
+  $('syncModal').classList.add('open');
+}
+
+function closeSyncModal() {
+  $('syncModal').classList.remove('open');
+}
+
+async function switchRoom(newRoom) {
+  const cleaned = String(newRoom || 'public')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '') || 'public';
+  app.room = cleaned;
+  await putMeta('room', cleaned);
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', cleaned);
+  window.history.replaceState({}, '', url.toString());
+  const ok = await connectToRoom(cleaned);
+  if (ok) {
+    if (currentDocId) watchDocumentElements(currentDocId);
+    showToast(`Joined room "${cleaned}"`, 'success');
+  } else {
+    showToast('Room saved locally (check Firebase rules)', '');
+  }
+}
+
+function mergeRemoteFolders(remoteFolders) {
+  let changed = false;
+  const localMap = new Map(app.folders.map((f) => [f.id, f]));
+  for (const rf of remoteFolders) {
+    if (!rf || !rf.id || rf._by === CLIENT_ID) continue;
+    const existing = localMap.get(rf.id);
+    if (!existing || existing.name !== rf.name) {
+      const clean = { id: rf.id, name: rf.name, createdAt: rf.createdAt || Date.now() };
+      localMap.set(rf.id, clean);
+      putFolder(clean).catch(() => {});
+      changed = true;
+    }
+  }
+  if (changed) {
+    app.folders = Array.from(localMap.values()).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    if ($('screenHome').classList.contains('active')) renderHome();
+  }
+}
+
+function mergeRemoteDocs(remoteDocs) {
+  let changed = false;
+  const localMap = new Map(app.documents.map((d) => [d.id, d]));
+
+  for (const rd of remoteDocs) {
+    if (!rd || !rd.id || rd._by === CLIENT_ID) continue;
+    const existing = localMap.get(rd.id);
+    const remoteUpdated = rd.updatedAt || 0;
+    if (!existing) {
+      const doc = {
+        id: rd.id,
+        name: rd.name,
+        folderId: rd.folderId || null,
+        createdAt: rd.createdAt || Date.now(),
+        updatedAt: remoteUpdated || Date.now(),
+        zoom: rd.zoom || 1,
+        zoomLocked: !!rd.zoomLocked,
+        pageOrder: Array.isArray(rd.pageOrder) ? rd.pageOrder : [],
+        pages: [],
+      };
+      localMap.set(rd.id, doc);
+      putDocMeta({
+        id: doc.id,
+        name: doc.name,
+        folderId: doc.folderId,
+        createdAt: doc.createdAt,
+        updatedAt: doc.updatedAt,
+        zoom: doc.zoom,
+        zoomLocked: doc.zoomLocked,
+        pageOrder: doc.pageOrder,
+      }).catch(() => {});
+      changed = true;
+    } else if (remoteUpdated > (existing.updatedAt || 0)) {
+      existing.name = rd.name;
+      existing.folderId = rd.folderId || null;
+      existing.updatedAt = remoteUpdated;
+      existing.zoom = rd.zoom || existing.zoom || 1;
+      existing.zoomLocked = !!rd.zoomLocked;
+      if (Array.isArray(rd.pageOrder)) existing.pageOrder = rd.pageOrder;
+      putDocMeta({
+        id: existing.id,
+        name: existing.name,
+        folderId: existing.folderId,
+        createdAt: existing.createdAt,
+        updatedAt: existing.updatedAt,
+        zoom: existing.zoom,
+        zoomLocked: existing.zoomLocked,
+        pageOrder: existing.pageOrder || existing.pages.map((p) => p.id),
+      }).catch(() => {});
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    app.documents = Array.from(localMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if ($('screenHome').classList.contains('active')) renderHome();
+    else if ($('screenFolder').classList.contains('active')) renderFolder();
+    else if (currentDocId) {
+      const cur = getCurrentDoc();
+      if (cur) $('docTitle').textContent = cur.name;
+    }
+  }
+}
+
+async function mergeRemotePagesTree(pagesTree) {
+  if (!pagesTree || typeof pagesTree !== 'object') return;
+  let currentDocChanged = false;
+
+  for (const [docId, pagesObj] of Object.entries(pagesTree)) {
+    const doc = app.documents.find((d) => d.id === docId);
+    if (!doc || !pagesObj || typeof pagesObj !== 'object') continue;
+    const existingMap = new Map((doc.pages || []).map((p) => [p.id, p]));
+
+    for (const [pageId, pm] of Object.entries(pagesObj)) {
+      if (!pm || pm._by === CLIENT_ID) continue;
+      const ex = existingMap.get(pageId);
+      if (!ex) {
+        const np = {
+          id: pageId,
+          width: pm.width || 800,
+          height: pm.height || 1131,
+          blankImage: !!pm.blankImage,
+          annotationsHidden: !!pm.annotationsHidden,
+          pageElement: pm.pageElement || null,
+          updatedAt: pm.updatedAt || 0,
+          elements: [],
+          baseDataUrl: null,
+        };
+        existingMap.set(pageId, np);
+        await putPageMeta(docId, np).catch(() => {});
+        // Lazy-fetch page image if not blank
+        if (!np.blankImage) {
+          fetchPageImageRemote(docId, pageId).then((im) => {
+            if (im && im.baseDataUrl) {
+              np.baseDataUrl = im.baseDataUrl;
+              putPageImage(docId, pageId, im.baseDataUrl, np.width, np.height).catch(() => {});
+              const inst = pageInstances[pageId];
+              if (inst) inst.updatePageImage(im.baseDataUrl);
+              if ($('screenHome').classList.contains('active')) renderHome();
+              else if ($('screenFolder').classList.contains('active')) renderFolder();
+            }
+          });
+        }
+        if (docId === currentDocId) currentDocChanged = true;
+      } else if ((pm.updatedAt || 0) > (ex.updatedAt || 0)) {
+        ex.width = pm.width || ex.width;
+        ex.height = pm.height || ex.height;
+        ex.blankImage = !!pm.blankImage;
+        ex.annotationsHidden = !!pm.annotationsHidden;
+        ex.pageElement = pm.pageElement || ex.pageElement;
+        ex.updatedAt = pm.updatedAt || ex.updatedAt;
+        await putPageMeta(docId, ex).catch(() => {});
+        const inst = pageInstances[pageId];
+        if (inst) {
+          if (pm.pageElement) inst.pageElement = { ...pm.pageElement };
+          inst.invalidateCache();
+          inst.scheduleRender();
+          inst.updateThumbnail();
+        }
+      }
+    }
+
+    const order = Array.isArray(doc.pageOrder) ? doc.pageOrder : [];
+    const ordered = [];
+    for (const pid of order) {
+      if (existingMap.has(pid)) {
+        ordered.push(existingMap.get(pid));
+        existingMap.delete(pid);
+      }
+    }
+    for (const leftover of existingMap.values()) ordered.push(leftover);
+    doc.pages = ordered;
+  }
+
+  if (currentDocChanged && currentDocId) {
+    renderDocument();
+  }
+}
+
+function mergeRemoteDocElements(docId, elsMap) {
+  if (docId !== currentDocId || !elsMap) return;
+  const doc = getCurrentDoc();
+  if (!doc) return;
+
+  for (const [pageId, payload] of Object.entries(elsMap)) {
+    if (!payload || payload._by === CLIENT_ID) continue;
+    const pg = doc.pages.find((p) => p.id === pageId);
+    if (!pg) continue;
+    if ((payload.updatedAt || 0) <= (pg.updatedAt || 0)) continue;
+
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    pg.elements = items;
+    pg.updatedAt = payload.updatedAt || Date.now();
+    putPageElements(docId, pageId, items, pg.updatedAt).catch(() => {});
+    const inst = pageInstances[pageId];
+    if (inst) inst.applyRemoteElements(items);
+  }
+}
+
+// ---------- Persistence Helpers ----------
+
+function saveDocMeta(doc) {
+  doc.updatedAt = Date.now();
+  const meta = {
+    id: doc.id,
+    name: doc.name,
+    folderId: doc.folderId || null,
+    createdAt: doc.createdAt || Date.now(),
+    updatedAt: doc.updatedAt,
+    zoom: doc.zoom || 1,
+    zoomLocked: !!doc.zoomLocked,
+    pageOrder: (doc.pages || []).map((p) => p.id),
+  };
+  showSaveStatus('Saving…');
+  putDocMeta(meta)
+    .then(() => showSaveStatus('Saved', 'ok'))
+    .catch(() => showSaveStatus('Error', 'err'));
+  pushDocMeta(meta);
+}
+
+const canvasHooks = {
+  getToolState: () => toolState,
+  getMode: () => mode,
+  isMobile: () => IS_MOBILE,
+  isShiftHeld: () => shiftHeld,
+  isGestureActive: () => !!(_mobileGesture && _mobileGesture.kind),
+  onFocusPage: (pageId, block) => {
+    $$('.pageBlock').forEach((b) => b.classList.remove('focused'));
+    block.classList.add('focused');
+    activePageId = pageId;
+    updateSidebarActive();
+    updateHistoryButtons();
+  },
+  onClearPageSelection: () => clearPageSelection(),
+  onReturnToDefault: () => returnToDefault(),
+  onToast: (msg, type) => showToast(msg, type),
+  onHistoryChange: () => updateHistoryButtons(),
+  onThumbnailDirty: (pg) => {
+    const thumb = document.querySelector(`.pgThumb[data-page-id="${pg.id}"] .thumbCanvas`);
+    if (thumb) renderPageThumbnail(pg, thumb);
+  },
+  onInsertImage: (inst, x, y) => insertImageAt(inst, x, y),
+  onSaveElements: (pg, elements, updatedAt) => {
+    const doc = getCurrentDoc();
+    if (!doc) return;
+    showSaveStatus('Saving…');
+    putPageElements(doc.id, pg.id, elements, updatedAt)
+      .then(() => showSaveStatus('Saved', 'ok'))
+      .catch(() => showSaveStatus('Error', 'err'));
+    pushPageElements(doc.id, pg.id, elements, updatedAt);
+    doc.updatedAt = updatedAt;
+    putDocMeta({
+      id: doc.id,
+      name: doc.name,
+      folderId: doc.folderId || null,
+      createdAt: doc.createdAt || Date.now(),
+      updatedAt,
+      zoom: doc.zoom || 1,
+      zoomLocked: !!doc.zoomLocked,
+      pageOrder: doc.pages.map((p) => p.id),
+    }).catch(() => {});
+  },
+  onSavePageMeta: (pg) => {
+    const doc = getCurrentDoc();
+    if (!doc) return;
+    showSaveStatus('Saving…');
+    putPageMeta(doc.id, pg)
+      .then(() => showSaveStatus('Saved', 'ok'))
+      .catch(() => showSaveStatus('Error', 'err'));
+    pushPageMeta(doc.id, pg);
+  },
+  onSavePageImage: (pg) => {
+    const doc = getCurrentDoc();
+    if (!doc) return;
+    putPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height).catch(() => {});
+    if (pg.baseDataUrl) pushPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height);
+  },
+};
+
+// ---------- Tool State ----------
+
+function setActiveTool(n) {
+  if (mode === 'view' && n !== 'laser') return;
+  toolState.tool = n;
+  $$('.toolBtn[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === n));
+  updateCursor();
+  updateLaserBar();
+}
+
+function returnToDefault() {
+  if (toolState.tool === 'select' || toolState.tool === 'pan') return;
+  if (toolState.locked) return;
+  setActiveTool('select');
+}
+
+function updateCursor() {
+  const cur =
+    {
+      pan: 'grab',
+      select: 'default',
+      pen: 'crosshair',
+      highlighter: 'crosshair',
+      eraser: 'crosshair',
+      rect: 'crosshair',
+      ellipse: 'crosshair',
+      line: 'crosshair',
+      arrow: 'crosshair',
+      text: 'text',
+      sticky: 'copy',
+      image: 'copy',
+      laser: 'crosshair',
+    }[toolState.tool] || 'default';
+  $$('.pageCanvas').forEach((c) => (c.style.cursor = cur));
+}
+
+function updateLaserBar() {
+  $('laserOptionsBar').classList.toggle('show', toolState.tool === 'laser' || mode === 'view');
+}
+
+function updateHistoryButtons() {
+  const inst = activePageId && pageInstances[activePageId];
+  const undoBtn = $('btnUndo');
+  const redoBtn = $('btnRedo');
+  if (undoBtn) undoBtn.disabled = !(inst && inst.undoStack.length > 1) && pageDeleteHistory.length === 0;
+  if (redoBtn) redoBtn.disabled = !(inst && inst.redoStack.length > 0);
+}
+
+function undoActive() {
+  if (mode === 'view') return false;
+  const inst = activePageId && pageInstances[activePageId];
+  if (inst && inst.undo()) return true;
+  return false;
+}
+
+function redoActive() {
+  if (mode === 'view') return;
+  const inst = activePageId && pageInstances[activePageId];
+  if (inst) inst.redo();
+}
+
+async function clearActive() {
+  if (mode === 'view') return;
+  const inst = activePageId && pageInstances[activePageId];
+  if (!inst) return;
+  const ok = await confirmModal({
+    title: 'Clear annotations?',
+    message: 'Remove all drawings, text, shapes, and sticky notes on this page?',
+    confirmText: 'Clear Page',
+    danger: true,
+  });
+  if (ok) inst.clear();
+}
+
+function toggleToolbar() {
+  const bar = $('toolbarBar');
+  const hidden = bar.classList.toggle('hidden');
+  document.body.classList.toggle('toolbar-hidden', hidden);
+}
+
+// ---------- Zoom ----------
+
+function canZoomFromUI() {
+  const doc = getCurrentDoc();
+  if (!doc) return false;
+  if (doc.zoomLocked) {
+    const now = Date.now();
+    if (now - _zoomLockToastT > 1500) {
+      showToast('Zoom locked', 'error');
+      _zoomLockToastT = now;
+    }
+    return false;
+  }
+  return true;
+}
+function zoomIn(force) {
+  if (!force && !canZoomFromUI()) return;
+  const d = getCurrentDoc();
+  if (!d) return;
+  d.zoom = Math.min(3, (d.zoom || 1) * 1.18);
+  applyZoom();
+}
+function zoomOut(force) {
+  if (!force && !canZoomFromUI()) return;
+  const d = getCurrentDoc();
+  if (!d) return;
+  d.zoom = Math.max(0.3, (d.zoom || 1) / 1.18);
+  applyZoom();
+}
+function zoomReset(force) {
+  if (!force && !canZoomFromUI()) return;
+  const d = getCurrentDoc();
+  if (!d) return;
+  d.zoom = 1;
+  applyZoom();
+}
+function toggleZoomLock() {
+  const d = getCurrentDoc();
+  if (!d) return;
+  d.zoomLocked = !d.zoomLocked;
+  updateZoomLockUI();
+  showToast(d.zoomLocked ? 'Zoom locked' : 'Zoom unlocked', 'success');
+  saveDocMeta(d);
+}
+function updateZoomLockUI() {
+  const d = getCurrentDoc();
+  const locked = !!(d && d.zoomLocked);
+  const b = $('zoomLockBtn');
+  if (b) {
+    b.innerHTML = locked ? icon('lock', 'ic-sm') : icon('unlock', 'ic-sm');
+    b.classList.toggle('locked', locked);
+  }
+  ['zoomInBtn', 'zoomOutBtn', 'zoomResetBtn'].forEach((id) => {
+    const el = $(id);
+    if (el) el.style.opacity = locked ? '0.4' : '';
+  });
+}
+function applyZoom(skipSave = false) {
+  const d = getCurrentDoc();
+  if (!d) return;
+  const z = d.zoom || 1;
+  $$('.pageBlock').forEach((b) => (b.style.zoom = z));
+  const zl = $('zoomLevel');
+  if (zl) zl.textContent = Math.round(z * 100) + '%';
+  if (!skipSave) saveDocMeta(d);
+}
+
+// ---------- Screens & Dashboard ----------
+
+function goScreen(id) {
+  $$('.screen').forEach((s) => s.classList.remove('active'));
+  $(id).classList.add('active');
+}
+
+function goHome() {
+  currentFolderId = null;
+  currentDocId = null;
+  unwatchDocumentElements();
+  renderHome();
+  goScreen('screenHome');
+}
+
+function openFolder(id) {
+  currentFolderId = id;
+  const f = app.folders.find((x) => x.id === id);
+  const name = f ? f.name : 'Folder';
+  $('folderTitle').textContent = name;
+  $('folderHeaderName').textContent = name;
+  $('folderBreadcrumbName').textContent = name;
+  renderFolder();
+  goScreen('screenFolder');
+}
+
+function closeDoc() {
+  if (mode !== 'edit') exitSinglePage();
+  Object.values(pageInstances).forEach((inst) => inst.destroy());
+  pageInstances = {};
+  activePageId = null;
+  currentDocId = null;
+  annotationClipboard = [];
+  pageImageClipboard = null;
+  selectedPages.clear();
+  selectedPagesAnchor = -1;
+  unwatchDocumentElements();
+  if (currentFolderId) openFolder(currentFolderId);
+  else goHome();
+}
+
+function makeFolderCard(f) {
+  const el = document.createElement('div');
+  el.className = 'card cardFolder';
+  el.onclick = () => openFolder(f.id);
+
+  const icWrap = document.createElement('div');
+  icWrap.className = 'cardFolderIcon';
+  icWrap.innerHTML = icon('folder', 'ic-lg');
+
+  const info = document.createElement('div');
+  info.className = 'cardInfo';
+  const nameEl = document.createElement('div');
+  nameEl.className = 'cardName';
+  nameEl.textContent = f.name;
+  const count = app.documents.filter((d) => d.folderId === f.id).length;
+  const metaEl = document.createElement('div');
+  metaEl.className = 'cardMeta';
+  metaEl.textContent = `${count} document${count !== 1 ? 's' : ''}`;
+  info.append(nameEl, metaEl);
+
+  const actions = document.createElement('div');
+  actions.className = 'cardActions';
+  const ren = document.createElement('button');
+  ren.className = 'cardActBtn';
+  ren.type = 'button';
+  ren.title = 'Rename folder';
+  ren.innerHTML = icon('edit', 'ic-sm');
+  ren.onclick = (e) => {
+    e.stopPropagation();
+    renameFolder(f.id);
+  };
+  const del = document.createElement('button');
+  del.className = 'cardActBtn danger';
+  del.type = 'button';
+  del.title = 'Delete folder';
+  del.innerHTML = icon('trash', 'ic-sm');
+  del.onclick = (e) => {
+    e.stopPropagation();
+    deleteFolder(f.id);
+  };
+  actions.append(ren, del);
+
+  el.append(icWrap, info, actions);
+  return el;
+}
+
+function makeDocCard(d) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  el.onclick = () => openDocument(d.id);
+
+  const preview = document.createElement('div');
+  preview.className = 'cardDocPreview';
+  const firstPage = (d.pages || []).find((p) => p.baseDataUrl && !p.blankImage);
+  if (firstPage && firstPage.baseDataUrl) {
+    const img = document.createElement('img');
+    img.src = firstPage.baseDataUrl;
+    img.alt = d.name;
+    img.loading = 'lazy';
+    img.onerror = () => {
+      img.remove();
+      preview.appendChild(makeDocPlaceholder());
+    };
+    preview.appendChild(img);
+  } else {
+    preview.appendChild(makeDocPlaceholder());
+  }
+
+  const body = document.createElement('div');
+  body.className = 'cardDocBody';
+  const info = document.createElement('div');
+  info.className = 'cardInfo';
+  const nameEl = document.createElement('div');
+  nameEl.className = 'cardName';
+  nameEl.textContent = d.name;
+  const pageCount = (d.pages || []).length;
+  const metaEl = document.createElement('div');
+  metaEl.className = 'cardMeta';
+  metaEl.textContent = `${pageCount} page${pageCount !== 1 ? 's' : ''} · ${formatRelative(d.updatedAt || d.createdAt)}`;
+  info.append(nameEl, metaEl);
+  body.appendChild(info);
+
+  const actions = document.createElement('div');
+  actions.className = 'cardActions';
+  const ren = document.createElement('button');
+  ren.className = 'cardActBtn';
+  ren.type = 'button';
+  ren.title = 'Rename document';
+  ren.innerHTML = icon('edit', 'ic-sm');
+  ren.onclick = (e) => {
+    e.stopPropagation();
+    renameDocument(d.id);
+  };
+  const del = document.createElement('button');
+  del.className = 'cardActBtn danger';
+  del.type = 'button';
+  del.title = 'Delete document';
+  del.innerHTML = icon('trash', 'ic-sm');
+  del.onclick = (e) => {
+    e.stopPropagation();
+    deleteDocument(d.id);
+  };
+  actions.append(ren, del);
+
+  el.append(preview, body, actions);
+  return el;
+}
+
+function makeDocPlaceholder() {
+  const ph = document.createElement('div');
+  ph.className = 'cardDocPlaceholder';
+  ph.innerHTML = '<span></span><span></span><span></span>';
+  return ph;
+}
+
+function renderHome() {
+  const container = $('homeGrid');
+  container.innerHTML = '';
+
+  const q = homeSearch.trim().toLowerCase();
+  const totalFolders = app.folders.length;
+  const totalDocs = app.documents.length;
+  $('homeStatsMeta').textContent = `${totalFolders} folder${totalFolders !== 1 ? 's' : ''} · ${totalDocs} document${totalDocs !== 1 ? 's' : ''}`;
+
+  const matchedFolders =
+    homeFilter === 'docs'
+      ? []
+      : app.folders.filter((f) => !q || f.name.toLowerCase().includes(q));
+
+  const rootDocs = q
+    ? app.documents.filter((d) => d.name.toLowerCase().includes(q))
+    : app.documents.filter((d) => !d.folderId);
+  const matchedDocs = homeFilter === 'folders' ? [] : rootDocs;
+
+  if (matchedFolders.length === 0 && matchedDocs.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'emptyState';
+    empty.innerHTML = `
+      <div class="emptyIconWrap">${icon('folder', 'ic-xl')}</div>
+      <h3>${q ? 'No matches found' : 'Start your workspace'}</h3>
+      <p>${q ? 'Try a different search keyword or switch filters.' : 'Create a document to upload PDFs, sketch diagrams, add sticky notes, and export cleanly.'}</p>
+      <div class="emptyActions">
+        ${q ? '' : `<button class="btn-primary" id="emptyCreateDoc" type="button">${icon('filePlus', 'ic-sm')}<span>New Document</span></button><button id="emptyCreateFolder" type="button">${icon('folderPlus', 'ic-sm')}<span>New Folder</span></button>`}
+      </div>
+    `;
+    container.appendChild(empty);
+    const ecDoc = $('emptyCreateDoc');
+    if (ecDoc) ecDoc.onclick = () => newDocument(null);
+    const ecFol = $('emptyCreateFolder');
+    if (ecFol) ecFol.onclick = () => newFolder();
+    return;
+  }
+
+  if (matchedFolders.length > 0) {
+    const lbl = document.createElement('div');
+    lbl.className = 'gridSectionLabel';
+    lbl.textContent = `Folders · ${matchedFolders.length}`;
+    container.appendChild(lbl);
+    const grid = document.createElement('div');
+    grid.className = 'homeGrid';
+    matchedFolders.forEach((f) => grid.appendChild(makeFolderCard(f)));
+    container.appendChild(grid);
+  }
+
+  if (matchedDocs.length > 0) {
+    const lbl = document.createElement('div');
+    lbl.className = 'gridSectionLabel';
+    lbl.textContent = `${q ? 'Matching Documents' : 'Documents'} · ${matchedDocs.length}`;
+    container.appendChild(lbl);
+    const grid = document.createElement('div');
+    grid.className = 'homeGrid';
+    matchedDocs.forEach((d) => grid.appendChild(makeDocCard(d)));
+    container.appendChild(grid);
+  }
+}
+
+function renderFolder() {
+  const grid = $('folderGrid');
+  grid.innerHTML = '';
+  const docs = app.documents.filter((d) => d.folderId === currentFolderId);
+  $('folderStatsMeta').textContent = `${docs.length} document${docs.length !== 1 ? 's' : ''}`;
+  if (docs.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'emptyState';
+    empty.style.gridColumn = '1 / -1';
+    empty.innerHTML = `
+      <div class="emptyIconWrap">${icon('file', 'ic-xl')}</div>
+      <h3>This folder is empty</h3>
+      <p>Create a document inside this folder to organize your PDFs and annotations.</p>
+      <div class="emptyActions">
+        <button class="btn-primary" id="emptyFolderCreateDoc" type="button">${icon('filePlus', 'ic-sm')}<span>New Document</span></button>
+      </div>
+    `;
+    grid.appendChild(empty);
+    $('emptyFolderCreateDoc').onclick = () => newDocument(currentFolderId);
+    return;
+  }
+  docs.forEach((d) => grid.appendChild(makeDocCard(d)));
+}
+
+async function newFolder() {
+  const name = await promptModal({
+    title: 'New Folder',
+    label: 'Folder name',
+    placeholder: 'e.g. Lecture Notes, Design Specs',
+    confirmText: 'Create Folder',
+  });
+  if (!name) return;
+  const folder = { id: uid(), name, createdAt: Date.now() };
+  app.folders.push(folder);
+  await putFolder(folder);
+  pushFolder(folder);
+  renderHome();
+  showToast('Folder created', 'success');
+}
+
+async function renameFolder(id) {
+  const f = app.folders.find((x) => x.id === id);
+  if (!f) return;
+  const name = await promptModal({
+    title: 'Rename Folder',
+    label: 'Folder name',
+    defaultValue: f.name,
+    confirmText: 'Save',
+  });
+  if (!name || name === f.name) return;
+  f.name = name;
+  await putFolder(f);
+  pushFolder(f);
+  renderHome();
+  showToast('Folder renamed', 'success');
+}
+
+async function deleteFolder(id) {
+  const f = app.folders.find((x) => x.id === id);
+  if (!f) return;
+  const ok = await confirmModal({
+    title: `Delete "${f.name}"?`,
+    message: 'This will permanently delete the folder and all documents inside it.',
+    confirmText: 'Delete Folder',
+    danger: true,
+  });
+  if (!ok) return;
+  const childDocs = app.documents.filter((d) => d.folderId === id);
+  for (const d of childDocs) {
+    await deleteDocLocal(d.id, (d.pages || []).map((p) => p.id));
+    deleteDocRemote(d.id);
+  }
+  app.documents = app.documents.filter((d) => d.folderId !== id);
+  app.folders = app.folders.filter((x) => x.id !== id);
+  await deleteFolderLocal(id);
+  deleteFolderRemote(id);
+  renderHome();
+  showToast('Folder deleted', 'success');
+}
+
+async function newDocument(folderId) {
+  const name = await promptModal({
+    title: 'New Document',
+    label: 'Document name',
+    placeholder: 'e.g. Project Proposal, Math Review',
+    confirmText: 'Create Document',
+  });
+  if (!name) return;
+  const now = Date.now();
+  const doc = {
+    id: uid(),
+    name,
+    folderId: folderId || null,
+    createdAt: now,
+    updatedAt: now,
+    pages: [],
+    pageOrder: [],
+    zoom: 1,
+    zoomLocked: false,
+  };
+  app.documents.unshift(doc);
+  saveDocMeta(doc);
+  if (folderId) renderFolder();
+  else renderHome();
+  openDocument(doc.id);
+}
+
+async function renameDocument(id) {
+  const d = app.documents.find((x) => x.id === id);
+  if (!d) return;
+  const name = await promptModal({
+    title: 'Rename Document',
+    label: 'Document name',
+    defaultValue: d.name,
+    confirmText: 'Save',
+  });
+  if (!name || name === d.name) return;
+  d.name = name;
+  saveDocMeta(d);
+  if (currentDocId === id) $('docTitle').textContent = name;
+  if ($('screenFolder').classList.contains('active')) renderFolder();
+  else renderHome();
+  showToast('Document renamed', 'success');
+}
+
+async function deleteDocument(id) {
+  const d = app.documents.find((x) => x.id === id);
+  if (!d) return;
+  const ok = await confirmModal({
+    title: `Delete "${d.name}"?`,
+    message: 'This document and all its pages and annotations will be removed.',
+    confirmText: 'Delete',
+    danger: true,
+  });
+  if (!ok) return;
+  app.documents = app.documents.filter((x) => x.id !== id);
+  await deleteDocLocal(id, (d.pages || []).map((p) => p.id));
+  deleteDocRemote(id);
+  if (currentFolderId) renderFolder();
+  else renderHome();
+  showToast('Document deleted', 'success');
+}
+
+async function openDocument(id) {
+  const doc = app.documents.find((d) => d.id === id);
+  if (!doc) return;
+  currentDocId = id;
+  $('docTitle').textContent = doc.name;
+  goScreen('screenDoc');
+  if (!IS_MOBILE) {
+    if (!toolState.locked) setActiveTool('select');
+    else updateCursor();
+  }
+  selectedPages.clear();
+  selectedPagesAnchor = -1;
+  activePageId = doc.pages.length > 0 ? doc.pages[0].id : null;
+  renderDocument();
+  updateZoomLockUI();
+  updateHistoryButtons();
+  updateSyncUI(getSyncInfo());
+
+  // Subscribe to live element updates & pull latest annotations from cloud
+  watchDocumentElements(id);
+  fetchDocElementsRemote(id).then((elsMap) => {
+    if (elsMap) mergeRemoteDocElements(id, elsMap);
+  });
+
+  if (IS_MOBILE && doc.pages.length > 0) {
+    enterView();
+  }
+}
+
+// ---------- Document Rendering ----------
+
+function renderDocument() {
+  Object.values(pageInstances).forEach((inst) => inst.destroy());
+  pageInstances = {};
+
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  const scroll = $('docScroll');
+  scroll.innerHTML = '';
+
+  if (doc.pages.length === 0) {
+    scroll.innerHTML = `
+      <div class="noPages">
+        <div class="emptyIconWrap">${icon('upload', 'ic-xl')}</div>
+        <h3>Add your first page</h3>
+        <p>Upload a PDF or images, drop files anywhere on this canvas, or start with a blank page.</p>
+        <div class="emptyActions">
+          <button class="btn-primary" id="noPagesUpload" type="button">${icon('upload', 'ic-sm')}<span>Upload PDF / Image</span></button>
+          <button id="noPagesBlank" type="button">${icon('plus', 'ic-sm')}<span>Blank Page</span></button>
+        </div>
+      </div>
+    `;
+    $('noPagesUpload').onclick = () => triggerUpload();
+    $('noPagesBlank').onclick = () => addBlankPage();
+    renderSidebar();
+    updateHistoryButtons();
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  doc.pages.forEach((pg, idx) => {
+    const block = buildPageBlock(pg, idx);
+    frag.appendChild(block);
+    pageInstances[pg.id] = new PageInstance(pg, block, canvasHooks);
+
+    // Ensure lazy image hydration if missing locally
+    if (!pg.blankImage && !pg.baseDataUrl) {
+      getPageImage(doc.id, pg.id).then((localIm) => {
+        if (localIm && localIm.baseDataUrl) {
+          pageInstances[pg.id]?.updatePageImage(localIm.baseDataUrl);
+        } else {
+          fetchPageImageRemote(doc.id, pg.id).then((remoteIm) => {
+            if (remoteIm && remoteIm.baseDataUrl) {
+              pg.baseDataUrl = remoteIm.baseDataUrl;
+              putPageImage(doc.id, pg.id, remoteIm.baseDataUrl, pg.width, pg.height).catch(() => {});
+              pageInstances[pg.id]?.updatePageImage(remoteIm.baseDataUrl);
+            }
+          });
+        }
+      });
+    }
+  });
+  scroll.appendChild(frag);
+  renderSidebar();
+  updateCursor();
+  applyZoom(true);
+  updateHistoryButtons();
+}
+
+function renderPageThumbnail(pg, canvas) {
+  if (!canvas) return;
+  const W = 134, H = 184;
+  const aspect = pg.width && pg.height ? pg.width / pg.height : 0.707;
+  let tw, th;
+  if (aspect > W / H) {
+    tw = W;
+    th = Math.round(W / aspect);
+  } else {
+    th = H;
+    tw = Math.round(H * aspect);
+  }
+  tw = Math.max(12, tw);
+  th = Math.max(12, th);
+  const DPR = 2;
+  canvas.width = tw * DPR;
+  canvas.height = th * DPR;
+  canvas.style.width = tw + 'px';
+  canvas.style.height = th + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, tw, th);
+
+  const inst = pageInstances[pg.id];
+  if (inst) {
+    const pe = inst.pageElement;
+    const pageW = pe.x2 - pe.x1;
+    const pageH = pe.y2 - pe.y1;
+    if (pageW <= 0 || pageH <= 0) return;
+    const scale = Math.min(tw / pageW, th / pageH);
+    const ox = (tw - pageW * scale) / 2;
+    const oy = (th - pageH * scale) / 2;
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+    ctx.translate(-pe.x1, -pe.y1);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(pe.x1, pe.y1, pageW, pageH);
+    if (!pg.blankImage && inst.pageImg && inst.pageImg.complete && inst.pageImg.naturalWidth > 0) {
+      ctx.drawImage(inst.pageImg, pe.x1, pe.y1, pageW, pageH);
+    }
+    if (!pg.annotationsHidden) {
+      for (let i = 0; i < inst.elements.length; i++) {
+        try { drawElement(ctx, inst.elements[i]); } catch (_) {}
+      }
+    }
+    ctx.restore();
+  }
+}
+
+// ---------- Sidebar ----------
+
+function toggleSidebar() {
+  const sb = $('pageSidebar');
+  const t = $('sidebarToggle');
+  sb.classList.toggle('open');
+  if (t) t.style.display = sb.classList.contains('open') ? 'none' : '';
+}
+
+function updateSidebarActive() {
+  $$('.pageSidebar .pgThumb').forEach((el) => {
+    el.classList.toggle('active', el.dataset.pageId === activePageId);
+    el.classList.toggle('selected', selectedPages.has(el.dataset.pageId));
+  });
+  updateSelBar();
+}
+
+function updateSelBar() {
+  const bar = $('sbSelBar');
+  const cnt = $('sbSelCount');
+  if (!bar || !cnt) return;
+  if (selectedPages.size > 0) {
+    bar.classList.add('show');
+    cnt.textContent = `${selectedPages.size} selected`;
+  } else {
+    bar.classList.remove('show');
+  }
+}
+
+function renderSidebar() {
+  const sb = $('pageSidebar');
+  if (!sb) return;
+  sb.innerHTML = '';
+  const doc = getCurrentDoc();
+  if (!doc) return;
+
+  const header = document.createElement('div');
+  header.className = 'sbHeader';
+  header.innerHTML = `
+    <button class="btn-ghost btn-icon" id="sbCloseBtn" title="Close" type="button">${icon('close', 'ic-sm')}</button>
+    <span class="sbTitle">Pages (${doc.pages.length})</span>
+    <button class="sbAddBtn" id="sbAddBtn" title="Add page" type="button">${icon('plus', 'ic-sm')}</button>
+  `;
+  header.querySelector('#sbCloseBtn').onclick = toggleSidebar;
+  header.querySelector('#sbAddBtn').onclick = (e) => {
+    e.stopPropagation();
+    toggleAddMenu();
+  };
+  sb.appendChild(header);
+
+  const addMenu = document.createElement('div');
+  addMenu.className = 'addMenu';
+  addMenu.id = 'addMenu';
+  addMenu.innerHTML = `
+    <button class="addMenuItem" data-action="upload" type="button">${icon('upload', 'ic-sm')}<span>Upload File</span></button>
+    <button class="addMenuItem" data-action="blank" type="button">${icon('plus', 'ic-sm')}<span>Add Blank Page</span></button>
+  `;
+  addMenu.querySelectorAll('.addMenuItem').forEach((btn) => {
+    btn.onclick = () => {
+      closeAddMenu();
+      if (btn.dataset.action === 'upload') triggerUpload();
+      else addBlankPage();
+    };
+  });
+  sb.appendChild(addMenu);
+
+  const selBar = document.createElement('div');
+  selBar.className = 'sbSelBar';
+  selBar.id = 'sbSelBar';
+  selBar.innerHTML = `<span id="sbSelCount">0 selected</span><button type="button">Delete</button>`;
+  selBar.querySelector('button').onclick = () => deleteSelectedPages();
+  sb.appendChild(selBar);
+  updateSelBar();
+
+  const list = document.createElement('div');
+  list.className = 'sbThumbList';
+  sb.appendChild(list);
+
+  doc.pages.forEach((pg, idx) => {
+    const thumb = document.createElement('div');
+    thumb.className = 'pgThumb';
+    thumb.dataset.pageId = pg.id;
+    thumb.dataset.idx = idx;
+    if (pg.id === activePageId) thumb.classList.add('active');
+    if (selectedPages.has(pg.id)) thumb.classList.add('selected');
+
+    const frame = document.createElement('div');
+    frame.className = 'thumbFrame';
+    const isEmpty = pg.blankImage && (!pg.elements || pg.elements.length === 0);
+    if (isEmpty) {
+      const aspect = pg.width && pg.height ? pg.width / pg.height : 0.707;
+      let w = 130, h = w / aspect;
+      if (h > 180) { h = 180; w = h * aspect; }
+      const shape = document.createElement('div');
+      shape.className = 'blankPageShape';
+      shape.style.width = w + 'px';
+      shape.style.height = h + 'px';
+      frame.appendChild(shape);
+    } else {
+      const tc = document.createElement('canvas');
+      tc.className = 'thumbCanvas';
+      frame.appendChild(tc);
+      requestAnimationFrame(() => renderPageThumbnail(pg, tc));
+    }
+    thumb.appendChild(frame);
+
+    const num = document.createElement('div');
+    num.className = 'thumbNum';
+    num.textContent = String(idx + 1);
+    thumb.appendChild(num);
+
+    const actions = document.createElement('div');
+    actions.className = 'thumbActions';
+    const hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.innerHTML = pg.annotationsHidden ? icon('eyeOff', 'ic-sm') : icon('eye', 'ic-sm');
+    hideBtn.title = 'Toggle annotations';
+    hideBtn.onclick = (e) => {
+      e.stopPropagation();
+      togglePageAnnotations(pg.id);
+    };
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'danger';
+    delBtn.innerHTML = icon('trash', 'ic-sm');
+    delBtn.title = 'Delete page';
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      if (selectedPages.has(pg.id) && selectedPages.size > 1) deleteSelectedPages();
+      else deleteSinglePage(pg.id);
+    };
+    actions.append(hideBtn, delBtn);
+    thumb.appendChild(actions);
+
+    thumb.addEventListener('click', (e) => {
+      if (thumb._suppressClick) {
+        thumb._suppressClick = false;
+        return;
+      }
+      if (e.target.closest('input, button')) return;
+      handleThumbClick(pg.id, idx, e);
+    });
+    thumb.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, input')) return;
+      startThumbDrag(thumb, e, doc, idx);
+    });
+    list.appendChild(thumb);
+  });
+}
+
+function handleThumbClick(pageId, idx, e) {
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  if (e.ctrlKey || e.metaKey) {
+    if (selectedPages.has(pageId)) selectedPages.delete(pageId);
+    else selectedPages.add(pageId);
+    selectedPagesAnchor = idx;
+  } else if (e.shiftKey && selectedPagesAnchor >= 0) {
+    selectedPages.clear();
+    const start = Math.min(selectedPagesAnchor, idx);
+    const end = Math.max(selectedPagesAnchor, idx);
+    for (let i = start; i <= end; i++) selectedPages.add(doc.pages[i].id);
+  } else {
+    selectedPages.clear();
+    selectedPages.add(pageId);
+    selectedPagesAnchor = idx;
+  }
+  activePageId = pageId;
+  updateSidebarActive();
+  const b = document.querySelector(`.pageBlock[data-page-id="${pageId}"]`);
+  if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function clearPageSelection() {
+  if (selectedPages.size === 0) return;
+  selectedPages.clear();
+  selectedPagesAnchor = -1;
+  updateSidebarActive();
+}
+
+function selectAllPages() {
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return;
+  selectedPages.clear();
+  doc.pages.forEach((pg) => selectedPages.add(pg.id));
+  updateSidebarActive();
+  showToast(`${doc.pages.length} page(s) selected`, 'success');
+}
+
+function toggleAddMenu() {
+  const m = $('addMenu');
+  if (m) m.classList.toggle('open');
+}
+function closeAddMenu() {
+  const m = $('addMenu');
+  if (m) m.classList.remove('open');
+}
+document.addEventListener('click', (e) => {
+  const m = $('addMenu');
+  if (!m || !m.classList.contains('open')) return;
+  if (!e.target.closest('.addMenu') && !e.target.closest('#sbAddBtn')) closeAddMenu();
+});
+
+async function addBlankPage() {
+  const doc = getCurrentDoc();
+  if (!doc) return showToast('Open a document first', 'error');
+  let W = 800, H = 1131;
+  if (doc.pages.length > 0) {
+    const last = doc.pages[doc.pages.length - 1];
+    if (last.width && last.height) { W = last.width; H = last.height; }
+  }
+  const newPage = {
+    id: uid(),
+    baseDataUrl: make1x1White(),
+    width: W,
+    height: H,
+    elements: [],
+    pageElement: null,
+    blankImage: true,
+    annotationsHidden: false,
+    updatedAt: Date.now(),
+  };
+  doc.pages.push(newPage);
+  activePageId = newPage.id;
+  selectedPages.clear();
+  selectedPages.add(newPage.id);
+  selectedPagesAnchor = doc.pages.length - 1;
+  await putPageMeta(doc.id, newPage);
+  await putPageImage(doc.id, newPage.id, newPage.baseDataUrl, W, H);
+  pushPageMeta(doc.id, newPage);
+  saveDocMeta(doc);
+  renderDocument();
+  setTimeout(() => {
+    const b = document.querySelector(`.pageBlock[data-page-id="${newPage.id}"]`);
+    if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 80);
+  showToast('Blank page added', 'success');
+}
+
+function deepClonePage(pg) {
+  return JSON.parse(JSON.stringify(pg, (k, v) => (k === '_img' ? undefined : v)));
+}
+
+async function deleteSinglePage(pageId) {
+  const ok = await confirmModal({
+    title: 'Delete page?',
+    message: 'You can restore it right away with Ctrl+Z.',
+    confirmText: 'Delete Page',
+    danger: true,
+  });
+  if (!ok) return;
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  const idx = doc.pages.findIndex((p) => p.id === pageId);
+  if (idx < 0) return;
+  pageDeleteHistory.push({ docId: doc.id, page: deepClonePage(doc.pages[idx]), index: idx });
+  if (pageDeleteHistory.length > 50) pageDeleteHistory.shift();
+  pageInstances[pageId]?.destroy();
+  delete pageInstances[pageId];
+  doc.pages.splice(idx, 1);
+  if (activePageId === pageId) activePageId = doc.pages[0]?.id || null;
+  selectedPages.delete(pageId);
+  await deletePageLocal(doc.id, pageId);
+  deletePageRemote(doc.id, pageId);
+  saveDocMeta(doc);
+  renderDocument();
+  showToast('Page deleted (Ctrl+Z to restore)', 'success');
+}
+
+async function deleteSelectedPages() {
+  const doc = getCurrentDoc();
+  if (!doc || selectedPages.size === 0) return;
+  const count = selectedPages.size;
+  const ok = await confirmModal({
+    title: `Delete ${count} selected page${count !== 1 ? 's' : ''}?`,
+    message: 'You can restore deleted pages with Ctrl+Z.',
+    confirmText: 'Delete',
+    danger: true,
+  });
+  if (!ok) return;
+  const ids = new Set(selectedPages);
+  const snaps = [];
+  doc.pages.forEach((pg, i) => {
+    if (ids.has(pg.id)) snaps.push({ page: deepClonePage(pg), index: i });
+  });
+  snaps.sort((a, b) => b.index - a.index);
+  snaps.forEach((s) => pageDeleteHistory.push({ docId: doc.id, page: s.page, index: s.index }));
+  for (const id of ids) {
+    pageInstances[id]?.destroy();
+    delete pageInstances[id];
+    await deletePageLocal(doc.id, id);
+    deletePageRemote(doc.id, id);
+  }
+  doc.pages = doc.pages.filter((pg) => !ids.has(pg.id));
+  if (activePageId && ids.has(activePageId)) activePageId = doc.pages[0]?.id || null;
+  selectedPages.clear();
+  selectedPagesAnchor = -1;
+  saveDocMeta(doc);
+  renderDocument();
+  showToast(`${count} page${count !== 1 ? 's' : ''} deleted`, 'success');
+}
+
+async function restoreLastDeletedPage() {
+  if (pageDeleteHistory.length === 0) return false;
+  const last = pageDeleteHistory[pageDeleteHistory.length - 1];
+  if (last.docId !== currentDocId) return false;
+  const doc = getCurrentDoc();
+  if (!doc) return false;
+  const pg = last.page;
+  const insertAt = Math.min(last.index, doc.pages.length);
+  doc.pages.splice(insertAt, 0, pg);
+  pageDeleteHistory.pop();
+  await putPageMeta(doc.id, pg);
+  await putPageElements(doc.id, pg.id, pg.elements || [], pg.updatedAt || Date.now());
+  await putPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height);
+  pushPageMeta(doc.id, pg);
+  pushPageElements(doc.id, pg.id, pg.elements || [], pg.updatedAt || Date.now());
+  if (pg.baseDataUrl) pushPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height);
+  saveDocMeta(doc);
+  renderDocument();
+  activePageId = pg.id;
+  updateSidebarActive();
+  showToast('Page restored', 'success');
+  return true;
+}
+
+function togglePageAnnotations(pageId) {
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  const pg = doc.pages.find((p) => p.id === pageId);
+  if (!pg) return;
+  pg.annotationsHidden = !pg.annotationsHidden;
+  pg.updatedAt = Date.now();
+  const inst = pageInstances[pageId];
+  if (inst) {
+    inst.invalidateCache();
+    inst.scheduleRender();
+    inst.saveMeta();
+  }
+  renderSidebar();
+}
+
+function startThumbDrag(thumb, e, doc, startIdx) {
+  const startX = e.clientX, startY = e.clientY;
+  let isDragging = false, ghost = null, dropLine = null, targetIdx = startIdx;
+
+  const onMove = (ev) => {
+    const dx = ev.clientX - startX, dy = ev.clientY - startY;
+    if (!isDragging && Math.hypot(dx, dy) > 6) {
+      isDragging = true;
+      thumb.classList.add('dragging');
+      thumb._suppressClick = true;
+      ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      const pg = doc.pages[startIdx];
+      if (pg && pg.baseDataUrl && !pg.blankImage) {
+        const im = document.createElement('img');
+        im.src = pg.baseDataUrl;
+        im.alt = '';
+        ghost.appendChild(im);
+      }
+      const sp = document.createElement('span');
+      sp.textContent = `Page ${startIdx + 1}`;
+      ghost.appendChild(sp);
+      document.body.appendChild(ghost);
+
+      dropLine = document.createElement('div');
+      dropLine.className = 'drop-line';
+      dropLine.style.opacity = '0';
+      document.body.appendChild(dropLine);
+      document.body.style.cursor = 'grabbing';
+    }
+    if (!isDragging) return;
+    ghost.style.left = ev.clientX + 14 + 'px';
+    ghost.style.top = ev.clientY - 14 + 'px';
+    const items = Array.from(document.querySelectorAll('.sbThumbList .pgThumb'));
+    targetIdx = items.length;
+    for (let i = 0; i < items.length; i++) {
+      const r = items[i].getBoundingClientRect();
+      if (ev.clientY < r.top + r.height / 2) {
+        targetIdx = i;
+        break;
+      }
+    }
+    let refRect;
+    if (targetIdx < items.length) {
+      refRect = items[targetIdx].getBoundingClientRect();
+      dropLine.style.top = refRect.top - 2 + 'px';
+    } else if (items.length) {
+      refRect = items[items.length - 1].getBoundingClientRect();
+      dropLine.style.top = refRect.bottom + 'px';
+    } else return;
+    dropLine.style.left = refRect.left + 'px';
+    dropLine.style.width = refRect.width + 'px';
+    dropLine.style.opacity = '1';
+  };
+
+  const onUp = () => {
+    document.removeEventListener('pointermove', onMove);
+    document.removeEventListener('pointerup', onUp);
+    document.body.style.cursor = '';
+    if (!isDragging) return;
+    thumb.classList.remove('dragging');
+    ghost?.remove();
+    dropLine?.remove();
+    if (targetIdx === startIdx || targetIdx === startIdx + 1) return;
+    const [moved] = doc.pages.splice(startIdx, 1);
+    const insertAt = targetIdx > startIdx ? targetIdx - 1 : targetIdx;
+    doc.pages.splice(insertAt, 0, moved);
+    saveDocMeta(doc);
+    renderDocument();
+    showToast('Page reordered', 'success');
+  };
+
+  document.addEventListener('pointermove', onMove);
+  document.addEventListener('pointerup', onUp);
+}
+
+// ---------- File Upload, PDF & Image Compression ----------
+
+function readFileAsDataURL(f) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = rej;
+    fr.readAsDataURL(f);
+  });
+}
+
+function blobToDataURL(b) {
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = rej;
+    fr.readAsDataURL(b);
+  });
+}
+
+async function compressImageDataUrl(dataUrl, maxDim = 1800, quality = 0.82) {
+  const img = new Image();
+  await new Promise((res, rej) => {
+    img.onload = res;
+    img.onerror = rej;
+    img.src = dataUrl;
+  });
+  let w = img.naturalWidth || 800;
+  let h = img.naturalHeight || 1131;
+  const maxSide = Math.max(w, h);
+  if (maxSide > maxDim) {
+    const s = maxDim / maxSide;
+    w = Math.round(w * s);
+    h = Math.round(h * s);
+  }
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(img, 0, 0, w, h);
+  return { dataUrl: cv.toDataURL('image/jpeg', quality), width: w, height: h };
+}
+
+function triggerUpload() {
+  const inp = $('fileUpload');
+  inp.value = '';
+  inp.onchange = async () => {
+    await handleUploadFiles(Array.from(inp.files || []));
+  };
+  inp.click();
+}
+
+async function handleUploadFiles(files) {
+  const doc = getCurrentDoc();
+  if (!doc) return showToast('Open a document first', 'error');
+  let count = 0;
+  for (const file of files) {
+    if (file.type === 'application/pdf') {
+      count += await loadPDF(file, doc);
+    } else if (file.type.startsWith('image/')) {
+      await loadImagePage(file, doc);
+      count++;
+    }
+  }
+  if (count > 0) {
+    saveDocMeta(doc);
+    renderDocument();
+    showToast(`Added ${count} page${count !== 1 ? 's' : ''}`, 'success');
+  }
+}
+
+async function loadPDF(file, doc) {
+  if (!window.pdfjsLib) {
+    showToast('PDF engine still loading, please retry', 'error');
+    return 0;
+  }
+  const buf = await file.arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+  for (let i = 1; i <= pdf.numPages; i++) {
+    if (pdf.numPages > 1) showToast(`Importing page ${i} of ${pdf.numPages}…`);
+    const page = await pdf.getPage(i);
+    const vp = page.getViewport({ scale: 1.5 });
+    const cv = document.createElement('canvas');
+    cv.width = vp.width;
+    cv.height = vp.height;
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    const dataUrl = cv.toDataURL('image/jpeg', 0.80);
+    const pg = {
+      id: uid(),
+      baseDataUrl: dataUrl,
+      width: cv.width,
+      height: cv.height,
+      elements: [],
+      pageElement: null,
+      blankImage: false,
+      annotationsHidden: false,
+      updatedAt: Date.now(),
+    };
+    doc.pages.push(pg);
+    await putPageMeta(doc.id, pg);
+    await putPageImage(doc.id, pg.id, dataUrl, pg.width, pg.height);
+    pushPageMeta(doc.id, pg);
+    pushPageImage(doc.id, pg.id, dataUrl, pg.width, pg.height);
+    // Yield to keep UI smooth during large multi-page PDF imports
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+  return pdf.numPages;
+}
+
+async function loadImagePage(file, doc) {
+  const raw = await readFileAsDataURL(file);
+  const { dataUrl, width, height } = await compressImageDataUrl(raw);
+  const pg = {
+    id: uid(),
+    baseDataUrl: dataUrl,
+    width,
+    height,
+    elements: [],
+    pageElement: null,
+    blankImage: false,
+    annotationsHidden: false,
+    updatedAt: Date.now(),
+  };
+  doc.pages.push(pg);
+  await putPageMeta(doc.id, pg);
+  await putPageImage(doc.id, pg.id, dataUrl, width, height);
+  pushPageMeta(doc.id, pg);
+  pushPageImage(doc.id, pg.id, dataUrl, width, height);
+}
+
+async function insertImageAt(inst, x, y) {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = 'image/*';
+  inp.multiple = true;
+  inp.onchange = async () => {
+    const files = Array.from(inp.files || []);
+    if (files.length === 0) {
+      returnToDefault();
+      return;
+    }
+    const { CW, CH, PW } = inst.layout;
+    const CASCADE = 28;
+    const added = [];
+    for (let idx = 0; idx < files.length; idx++) {
+      const raw = await readFileAsDataURL(files[idx]);
+      const { dataUrl, width, height } = await compressImageDataUrl(raw, 1200, 0.85);
+      const im = new Image();
+      await new Promise((r) => { im.onload = r; im.src = dataUrl; });
+      const s = Math.min(1, (PW * 0.8) / width);
+      const w = width * s;
+      const h = height * s;
+      const px = Math.min(Math.max(0, x + idx * CASCADE), Math.max(0, CW - w));
+      const py = Math.min(Math.max(0, y + idx * CASCADE), Math.max(0, CH - h));
+      const el = { type: 'image', x1: px, y1: py, x2: px + w, y2: py + h, src: dataUrl, _img: im };
+      inst.elements.push(el);
+      added.push(el);
+    }
+    if (added.length) inst.setSelection(added);
+    inst.pushUndo();
+    inst.saveElements();
+    inst.invalidateCache();
+    inst.scheduleRender();
+    showToast(`${files.length} image(s) added`, 'success');
+    returnToDefault();
+  };
+  inp.click();
+}
+
+function initDragDrop() {
+  const scroll = $('docScroll');
+  const overlay = $('dropOverlay');
+  let dragCounter = 0;
+  scroll.addEventListener('dragenter', (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragCounter++;
+    overlay.style.display = 'flex';
+  });
+  scroll.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+  });
+  scroll.addEventListener('dragleave', () => {
+    dragCounter--;
+    if (dragCounter <= 0) {
+      dragCounter = 0;
+      overlay.style.display = 'none';
+    }
+  });
+  scroll.addEventListener('drop', async (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    dragCounter = 0;
+    overlay.style.display = 'none';
+    await handleUploadFiles(Array.from(e.dataTransfer.files));
+  });
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => e.preventDefault());
+}
+
+// ---------- Clipboard ----------
+
+function ensureActiveInstance() {
+  const doc = getCurrentDoc();
+  if (!doc) return null;
+  let inst = activePageId && pageInstances[activePageId];
+  if (!inst && doc.pages.length > 0) {
+    activePageId = doc.pages[0].id;
+    inst = pageInstances[activePageId];
+    if (inst) updateSidebarActive();
+  }
+  return inst;
+}
+
+function copySelection() {
+  const inst = ensureActiveInstance();
+  if (!inst) return false;
+  const pageSelected = inst.selection.includes(inst.pageElement);
+  const otherEls = inst.selection.filter((el) => el !== inst.pageElement);
+  const forgiving = !pageSelected && otherEls.length === 0 && inst.pg.baseDataUrl && !inst.pg.blankImage;
+  pageImageClipboard = null;
+  annotationClipboard = [];
+  let didCopy = false;
+
+  if ((pageSelected || forgiving) && inst.pg.baseDataUrl && !inst.pg.blankImage) {
+    pageImageClipboard = { dataUrl: inst.pg.baseDataUrl, width: inst.pg.width, height: inst.pg.height };
+    didCopy = true;
+  }
+  if (otherEls.length > 0) {
+    annotationClipboard = otherEls.map((el) => {
+      const c = { ...el };
+      delete c._img;
+      if (c.points) c.points = c.points.map((p) => ({ ...p }));
+      return c;
+    });
+    didCopy = true;
+  }
+  if (!didCopy) {
+    showToast(inst.pg.blankImage ? 'Page is blank' : 'Nothing to copy', 'error');
+    return false;
+  }
+  const parts = [];
+  if (pageImageClipboard) parts.push('page image');
+  if (annotationClipboard.length > 0) parts.push(`${annotationClipboard.length} annotation(s)`);
+  showToast(`${parts.join(' + ')} copied`, 'success');
+  return true;
+}
+
+function pasteClipboard() {
+  const inst = ensureActiveInstance();
+  if (!inst) return false;
+  const willImg = !!pageImageClipboard;
+  const willEls = annotationClipboard.length > 0;
+  if (!willImg && !willEls) return false;
+  if (willImg) {
+    inst.pg.blankImage = false;
+    inst.updatePageImage(pageImageClipboard.dataUrl);
+    inst.saveImage();
+    inst.saveMeta();
+  }
+  if (willEls) {
+    const OFF = 20;
+    const newEls = annotationClipboard.map((el) => {
+      const c = { ...el };
+      if (c.points) c.points = c.points.map((p) => ({ x: p.x + OFF, y: p.y + OFF }));
+      else { c.x1 += OFF; c.y1 += OFF; c.x2 += OFF; c.y2 += OFF; }
+      if (c.type === 'image' && c.src) {
+        const im = new Image();
+        im.onload = () => { inst.invalidateCache(); inst.scheduleRender(); };
+        im.src = c.src;
+        c._img = im;
+      }
+      return c;
+    });
+    inst.elements.push(...newEls);
+    inst.setSelection(newEls);
+    inst.saveElements();
+  }
+  inst.pushUndo();
+  inst.invalidateCache();
+  inst.scheduleRender();
+  showToast('Pasted', 'success');
+  return true;
+}
+
+function duplicateSelection() {
+  const inst = ensureActiveInstance();
+  if (!inst || inst.selection.length === 0) return;
+  const els = inst.selection.filter((el) => el !== inst.pageElement);
+  if (els.length === 0) return showToast('Page image cannot be duplicated', 'error');
+  const OFF = 16;
+  const newEls = els.map((el) => {
+    const c = { ...el };
+    delete c._img;
+    if (c.points) c.points = c.points.map((p) => ({ x: p.x + OFF, y: p.y + OFF }));
+    else { c.x1 += OFF; c.y1 += OFF; c.x2 += OFF; c.y2 += OFF; }
+    if (el._img) c._img = el._img;
+    return c;
+  });
+  inst.elements.push(...newEls);
+  inst.setSelection(newEls);
+  inst.pushUndo();
+  inst.saveElements();
+  inst.invalidateCache();
+  inst.scheduleRender();
+  showToast(`${newEls.length} duplicated`, 'success');
+}
+
+async function handleSystemImagePaste(dataUrl) {
+  const doc = getCurrentDoc();
+  if (!doc) return false;
+  const { dataUrl: compressed, width, height } = await compressImageDataUrl(dataUrl, 1200, 0.85);
+  const inst = ensureActiveInstance();
+  if (inst) {
+    const im = new Image();
+    await new Promise((r) => { im.onload = r; im.onerror = r; im.src = compressed; });
+    const { PW, PH, PAD } = inst.layout;
+    const s = Math.min(1, (PW * 0.8) / width, (PH * 0.8) / height);
+    const w = width * s, h = height * s;
+    const px = PAD.left + (PW - w) / 2;
+    const py = PAD.top + (PH - h) / 2;
+    const el = { type: 'image', x1: px, y1: py, x2: px + w, y2: py + h, src: compressed, _img: im };
+    inst.elements.push(el);
+    inst.setSelection([el]);
+    inst.pushUndo();
+    inst.saveElements();
+    inst.invalidateCache();
+    inst.scheduleRender();
+    showToast('Image pasted', 'success');
+    return true;
+  }
+  const pg = {
+    id: uid(),
+    baseDataUrl: compressed,
+    width,
+    height,
+    elements: [],
+    pageElement: null,
+    blankImage: false,
+    annotationsHidden: false,
+    updatedAt: Date.now(),
+  };
+  doc.pages.push(pg);
+  activePageId = pg.id;
+  await putPageMeta(doc.id, pg);
+  await putPageImage(doc.id, pg.id, compressed, width, height);
+  pushPageMeta(doc.id, pg);
+  pushPageImage(doc.id, pg.id, compressed, width, height);
+  saveDocMeta(doc);
+  renderDocument();
+  showToast('Image added as new page', 'success');
+  return true;
+}
+
+// ---------- Presentation / View Modes ----------
+
+function enterPresentation() {
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return showToast('No pages to present', 'error');
+  mode = 'present';
+  singlePageIdx = 0;
+  document.body.classList.add('single-page');
+  $('presentationBadge').textContent = 'Presentation';
+  setActiveTool('select');
+  showSinglePage();
+}
+
+function enterView() {
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return showToast('No pages to view', 'error');
+  mode = 'view';
+  singlePageIdx = 0;
+  document.body.classList.add('single-page', 'view-only');
+  $('presentationBadge').textContent = 'View — Laser Only';
+  setActiveTool('laser');
+  showSinglePage();
+}
+
+function exitSinglePage() {
+  mode = 'edit';
+  document.body.classList.remove('single-page', 'view-only');
+  $$('.pageBlock').forEach((b) => (b.style.display = 'block'));
+  setActiveTool('select');
+  updateLaserBar();
+}
+
+function showSinglePage() {
+  const blocks = $$('.pageBlock');
+  if (blocks.length === 0) return;
+  singlePageIdx = Math.max(0, Math.min(singlePageIdx, blocks.length - 1));
+  blocks.forEach((b, i) => (b.style.display = i === singlePageIdx ? 'block' : 'none'));
+  $('singlePageIndicator').textContent = `${singlePageIdx + 1} / ${blocks.length}`;
+}
+
+function nextSinglePage() {
+  const total = $$('.pageBlock').length;
+  if (singlePageIdx < total - 1) { singlePageIdx++; showSinglePage(); }
+}
+
+function prevSinglePage() {
+  if (singlePageIdx > 0) { singlePageIdx--; showSinglePage(); }
+}
+
+// ---------- Export / Import ----------
+
+async function exportPDF() {
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return showToast('No pages to export', 'error');
+  if (!window.jspdf) return showToast('PDF exporter still loading', 'error');
+  showToast('Exporting PDF…');
+  const { jsPDF } = window.jspdf;
+  let pdf = null;
+  const paddingBg = app.theme === 'dark' ? '#0f1522' : '#f5f7fa';
+
+  for (let i = 0; i < doc.pages.length; i++) {
+    const pg = doc.pages[i];
+    const inst = pageInstances[pg.id];
+    if (!inst) continue;
+    const pe = inst.pageElement;
+    let minLeft = pe.x1, minTop = pe.y1, maxRight = pe.x2, maxBottom = pe.y2;
+    if (!pg.annotationsHidden) {
+      for (const el of inst.elements) {
+        const b = getBounds(el);
+        if (b.x1 < minLeft) minLeft = b.x1;
+        if (b.y1 < minTop) minTop = b.y1;
+        if (b.x2 > maxRight) maxRight = b.x2;
+        if (b.y2 > maxBottom) maxBottom = b.y2;
+      }
+    }
+    const exportW = Math.max(1, Math.ceil(maxRight - minLeft));
+    const exportH = Math.max(1, Math.ceil(maxBottom - minTop));
+    const out = document.createElement('canvas');
+    out.width = exportW * 2;
+    out.height = exportH * 2;
+    const octx = out.getContext('2d');
+    octx.scale(2, 2);
+    octx.fillStyle = paddingBg;
+    octx.fillRect(0, 0, exportW, exportH);
+    octx.fillStyle = '#fff';
+    octx.fillRect(pe.x1 - minLeft, pe.y1 - minTop, pe.x2 - pe.x1, pe.y2 - pe.y1);
+    if (!pg.blankImage && inst.pageImg && inst.pageImg.complete && inst.pageImg.naturalWidth > 0) {
+      octx.drawImage(inst.pageImg, pe.x1 - minLeft, pe.y1 - minTop, pe.x2 - pe.x1, pe.y2 - pe.y1);
+    }
+    if (!pg.annotationsHidden) {
+      octx.save();
+      octx.translate(-minLeft, -minTop);
+      for (const el of inst.elements) drawElement(octx, el);
+      octx.restore();
+    }
+    const dataUrl = out.toDataURL('image/jpeg', 0.9);
+    const isLandscape = exportW / exportH > 1;
+    const fmt = [exportW * 1.5, exportH * 1.5];
+    if (!pdf) pdf = new jsPDF({ orientation: isLandscape ? 'l' : 'p', unit: 'px', format: fmt, hotfixes: ['px_scaling'] });
+    else pdf.addPage(fmt, isLandscape ? 'l' : 'p');
+    pdf.addImage(dataUrl, 'JPEG', 0, 0, fmt[0], fmt[1]);
+  }
+  if (pdf) {
+    pdf.save((doc.name || 'document').replace(/[^\w\s-]/g, '') + '.pdf');
+    showToast('PDF exported', 'success');
+  }
+}
+
+function exportBackup() {
+  try {
+    const cleanDocs = app.documents.map((d) => ({
+      ...d,
+      pages: (d.pages || []).map((p) => ({
+        ...p,
+        elements: (p.elements || []).map((el) => {
+          const c = { ...el };
+          delete c._img;
+          return c;
+        }),
+      })),
+    }));
+    const payload = {
+      theme: app.theme,
+      folders: app.folders,
+      documents: cleanDocs,
+      toolState,
+    };
+    const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `codebreaker-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 200);
+    showToast('Backup downloaded', 'success');
+  } catch (e) {
+    showToast('Export failed: ' + e.message, 'error');
+  }
+}
+
+function importBackup() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    const f = inp.files?.[0];
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (!data || !Array.isArray(data.documents)) throw new Error('Invalid backup file');
+      const ok = await confirmModal({
+        title: 'Import Backup?',
+        message: `Replace your current workspace with ${data.documents.length} document(s) from this backup?`,
+        confirmText: 'Import Backup',
+      });
+      if (!ok) return;
+      app.folders = data.folders || [];
+      app.documents = data.documents || [];
+      app.theme = data.theme || 'dark';
+      if (data.toolState) Object.assign(toolState, data.toolState);
+      await saveFullSnapshotLocal({ theme: app.theme, folders: app.folders, documents: app.documents, toolState });
+      updateThemeUI();
+      syncToolControlsUI();
+      goHome();
+      showToast('Backup imported', 'success');
+    } catch (e) {
+      showToast('Import failed: ' + e.message, 'error');
+    }
+  };
+  inp.click();
+}
+
+function toggleShortcuts() {
+  $('shortcutsModal').classList.toggle('open');
+}
+
+function syncToolControlsUI() {
+  $('colorStroke').value = toolState.color;
+  $('colorFill').value = toolState.fillColor;
+  $('strokeWidth').value = String(toolState.strokeWidth);
+  $('strokeStyle').value = toolState.strokeStyle;
+  $('laserColor').value = toolState.laserColor;
+  $('laserSize').value = String(toolState.laserSize);
+  $('laserFade').value = String(toolState.laserFade);
+  $('laserSizeVal').textContent = String(toolState.laserSize);
+  $('laserFadeVal').textContent = toolState.laserFade + 'ms';
+  $('laserMode').value = toolState.laserMode;
+  $('eraserMode').value = toolState.eraserMode;
+  $('fillToggle').classList.toggle('active', !!toolState.fill);
+  const lb = $('lockBtn');
+  lb.innerHTML = toolState.locked ? icon('lock') : icon('unlock');
+  lb.classList.toggle('locked', !!toolState.locked);
+}
+
+// ---------- Wire Events ----------
+
+function bindUI() {
+  // Home & Folder header
+  ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((id) => {
+    $(id).onclick = toggleTheme;
+  });
+  ['homeShortcutsBtn', 'folderShortcutsBtn', 'docShortcutsBtn', 'shortcutsCloseBtn'].forEach((id) => {
+    $(id).onclick = toggleShortcuts;
+  });
+  $('shortcutsModal').onclick = (e) => {
+    if (e.target === $('shortcutsModal')) toggleShortcuts();
+  };
+  ['homeSyncBtn', 'folderSyncBtn', 'docSyncBtn'].forEach((id) => {
+    $(id).onclick = openSyncModal;
+  });
+  $('syncModalClose').onclick = closeSyncModal;
+  $('syncModal').onclick = (e) => {
+    if (e.target === $('syncModal')) closeSyncModal();
+  };
+
+  $('btnSwitchRoom').onclick = () => switchRoom($('syncRoomInput').value);
+  $('syncRoomInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') switchRoom($('syncRoomInput').value);
+  });
+  $('btnCopyRoomLink').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('syncShareLink').value);
+      showToast('Room link copied', 'success');
+    } catch (_) {
+      $('syncShareLink').select();
+      showToast('Select and copy the link', '');
+    }
+  };
+  $('btnCopyRules').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(RECOMMENDED_RTDB_RULES);
+      showToast('Rules JSON copied', 'success');
+    } catch (_) {
+      showToast('Copy failed — select manually', 'error');
+    }
+  };
+  $('btnRetrySync').onclick = async () => {
+    const ok = await connectToRoom(app.room);
+    if (ok) {
+      if (currentDocId) watchDocumentElements(currentDocId);
+      showToast('Connected to Firebase!', 'success');
+    } else {
+      showToast('Still blocked — update RTDB rules first', 'error');
+    }
+  };
+  $('btnForcePush').onclick = async () => {
+    const ok = await pushEntireWorkspace(app.folders, app.documents);
+    showToast(ok ? 'Workspace pushed to cloud' : 'Cloud write unavailable (Local Mode)', ok ? 'success' : 'error');
+  };
+
+  // Dashboard actions
+  $('btnNewFolder').onclick = newFolder;
+  $('btnNewDocHome').onclick = () => newDocument(null);
+  $('btnNewDocFolder').onclick = () => newDocument(currentFolderId);
+  $('btnExportBackup').onclick = exportBackup;
+  $('btnImportBackup').onclick = importBackup;
+  $('folderBackBtn').onclick = goHome;
+  $('folderBreadcrumbHome').onclick = goHome;
+
+  $('homeSearchInput').addEventListener('input', (e) => {
+    homeSearch = e.target.value;
+    renderHome();
+  });
+  $$('.filterTab').forEach((tab) => {
+    tab.onclick = () => {
+      $$('.filterTab').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      homeFilter = tab.dataset.filter;
+      renderHome();
+    };
+  });
+
+  // Document topBar
+  $('docBackBtn').onclick = closeDoc;
+  $('docTitle').onclick = () => currentDocId && renameDocument(currentDocId);
+  $('zoomOutBtn').onclick = () => zoomOut();
+  $('zoomInBtn').onclick = () => zoomIn();
+  $('zoomResetBtn').onclick = () => zoomReset();
+  $('zoomLockBtn').onclick = toggleZoomLock;
+  $('btnUploadDoc').onclick = triggerUpload;
+  $('btnExportPdf').onclick = exportPDF;
+  $('toolbarToggle').onclick = toggleToolbar;
+  $('btnPresent').onclick = enterPresentation;
+  $('btnViewMode').onclick = enterView;
+  $('sidebarToggle').onclick = toggleSidebar;
+  $('btnPrevSingle').onclick = prevSinglePage;
+  $('btnNextSingle').onclick = nextSinglePage;
+  $('btnExitSingle').onclick = exitSinglePage;
+
+  // Toolbar controls
+  $$('.toolBtn[data-tool]').forEach((b) => {
+    b.onclick = () => {
+      if (mode === 'view') return showToast('View mode — laser pointer only', 'error');
+      setActiveTool(b.dataset.tool);
+    };
+  });
+  $('lockBtn').onclick = (e) => {
+    toolState.locked = !toolState.locked;
+    const b = e.currentTarget;
+    b.innerHTML = toolState.locked ? icon('lock') : icon('unlock');
+    b.classList.toggle('locked', toolState.locked);
+    showToast(toolState.locked ? 'Tool locked' : 'Tool unlocked', 'success');
+    persistToolState();
+  };
+  $('colorStroke').oninput = (e) => { toolState.color = e.target.value; persistToolState(); };
+  $('colorFill').oninput = (e) => { toolState.fillColor = e.target.value; persistToolState(); };
+  $('strokeWidth').onchange = (e) => { toolState.strokeWidth = +e.target.value; persistToolState(); };
+  $('strokeStyle').onchange = (e) => { toolState.strokeStyle = e.target.value; persistToolState(); };
+  $('fillToggle').onclick = (e) => {
+    toolState.fill = !toolState.fill;
+    e.currentTarget.classList.toggle('active', toolState.fill);
+    persistToolState();
+  };
+  $('laserColor').oninput = (e) => { toolState.laserColor = e.target.value; persistToolState(); };
+  $('laserSize').oninput = (e) => {
+    toolState.laserSize = +e.target.value;
+    $('laserSizeVal').textContent = e.target.value;
+    persistToolState();
+  };
+  $('laserFade').oninput = (e) => {
+    toolState.laserFade = +e.target.value;
+    $('laserFadeVal').textContent = e.target.value + 'ms';
+    persistToolState();
+  };
+  $('laserMode').onchange = (e) => {
+    toolState.laserMode = e.target.value;
+    Object.values(pageInstances).forEach((inst) => {
+      const c = inst.laserCtx;
+      const { DPR, CW, CH } = inst.layout;
+      c.setTransform(DPR, 0, 0, DPR, 0, 0);
+      c.clearRect(0, 0, CW, CH);
+      inst.laserPoints = null;
+      inst.laserPointerPos = null;
+    });
+    persistToolState();
+  };
+  $('eraserMode').onchange = (e) => { toolState.eraserMode = e.target.value; persistToolState(); };
+  $('btnUndo').onclick = () => { if (!undoActive()) restoreLastDeletedPage(); };
+  $('btnRedo').onclick = redoActive;
+  $('btnClearPage').onclick = clearActive;
+
+  // Clipboard paste
+  document.addEventListener('paste', async (e) => {
+    if (!$('screenDoc').classList.contains('active')) return;
+    const ae = document.activeElement;
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
+    if (mode === 'view') return;
+    if (pageImageClipboard || annotationClipboard.length > 0) {
+      e.preventDefault();
+      pasteClipboard();
+      return;
+    }
+    let file = null;
+    const cb = e.clipboardData;
+    if (cb?.files?.length) {
+      for (const f of cb.files) if (f.type.startsWith('image/')) { file = f; break; }
+    }
+    if (!file && cb?.items) {
+      for (const item of cb.items) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) { file = item.getAsFile(); break; }
+      }
+    }
+    if (file) {
+      e.preventDefault();
+      try {
+        await handleSystemImagePaste(await blobToDataURL(file));
+      } catch (_) {
+        showToast('Paste failed', 'error');
+      }
+    }
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', async (e) => {
+    if (e.key === 'Shift') shiftHeld = true;
+    const tag = e.target.tagName;
+    const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+    if ($('dialogModal').classList.contains('open')) return;
+    if ($('syncModal').classList.contains('open')) {
+      if (e.key === 'Escape') closeSyncModal();
+      return;
+    }
+    if (!inField && (e.key === '?' || e.key === 'F1' || (e.ctrlKey && e.key === '/'))) {
+      e.preventDefault();
+      toggleShortcuts();
+      return;
+    }
+    if (e.key === 'Escape' && $('shortcutsModal').classList.contains('open')) {
+      toggleShortcuts();
+      e.preventDefault();
+      return;
+    }
+    if (inField || !$('screenDoc').classList.contains('active')) return;
+
+    if (mode === 'present' || mode === 'view') {
+      if (e.key === 'Escape') { exitSinglePage(); return; }
+      if (e.key === 'ArrowRight') { nextSinglePage(); return; }
+      if (e.key === 'ArrowLeft') { prevSinglePage(); return; }
+    }
+
+    const inst = activePageId && pageInstances[activePageId];
+    const k = e.key.toLowerCase();
+
+    if (e.ctrlKey || e.metaKey) {
+      if (k === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) { redoActive(); return; }
+        if (undoActive()) return;
+        await restoreLastDeletedPage();
+        return;
+      }
+      if (k === 'y') { e.preventDefault(); redoActive(); return; }
+      if (k === 'c') { if (copySelection()) e.preventDefault(); return; }
+      if (k === 'v') { if (pageImageClipboard || annotationClipboard.length) { e.preventDefault(); pasteClipboard(); } return; }
+      if (k === 'd') { e.preventDefault(); duplicateSelection(); return; }
+      if (k === 's') { e.preventDefault(); const d = getCurrentDoc(); if (d) saveDocMeta(d); showToast('Saved', 'success'); return; }
+      if (k === 'a') { e.preventDefault(); selectAllPages(); return; }
+      if (k === '=' || k === '+') { e.preventDefault(); zoomIn(true); return; }
+      if (k === '-') { e.preventDefault(); zoomOut(true); return; }
+      if (k === '0') { e.preventDefault(); zoomReset(true); return; }
+      return;
+    }
+
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (!_spacePrevTool) { _spacePrevTool = toolState.tool; setActiveTool('pan'); }
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (inst) { inst.setSelection([]); inst.invalidateCache(); inst.scheduleRender(); }
+      clearPageSelection();
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (selectedPages.size > 0) { e.preventDefault(); deleteSelectedPages(); return; }
+      if (inst && inst.selection.length > 0) {
+        e.preventDefault();
+        const hasPage = inst.selection.includes(inst.pageElement);
+        const others = inst.selection.filter((el) => el !== inst.pageElement);
+        if (others.length) {
+          inst.elements = inst.elements.filter((el) => !inst.selection.includes(el));
+          inst.saveElements();
+          showToast(`${others.length} annotation(s) deleted`, 'success');
+        }
+        if (hasPage) {
+          inst.pg.blankImage = true;
+          inst.saveMeta();
+          showToast('Page image cleared', 'success');
+        }
+        inst.setSelection([]);
+        inst.pushUndo();
+        inst.invalidateCache();
+        inst.scheduleRender();
+      }
+      return;
+    }
+    if (/^[1-9]$/.test(e.key)) {
+      const doc = getCurrentDoc();
+      const target = doc && doc.pages[+e.key - 1];
+      if (target) {
+        activePageId = target.id;
+        selectedPages.clear();
+        selectedPages.add(target.id);
+        selectedPagesAnchor = +e.key - 1;
+        updateSidebarActive();
+        document.querySelector(`.pageBlock[data-page-id="${target.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      return;
+    }
+    if (k === 'z') { toggleZoomLock(); return; }
+    if (k === 'c') { $('lockBtn').click(); return; }
+    const toolKeys = { v: 'select', g: 'pan', p: 'pen', h: 'highlighter', e: 'eraser', k: 'laser', r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', t: 'text', n: 'sticky' };
+    if (toolKeys[k] && mode === 'edit') setActiveTool(toolKeys[k]);
+  });
+
+  document.addEventListener('keyup', (e) => {
+    if (e.key === 'Shift') shiftHeld = false;
+    if (e.code === 'Space' && _spacePrevTool) {
+      setActiveTool(_spacePrevTool);
+      _spacePrevTool = null;
+    }
+  });
+
+  // Mobile gestures (2-finger swipe = page change, pinch = zoom)
+  if (IS_MOBILE) {
+    const sc = $('docScroll');
+    sc.addEventListener('touchstart', (e) => {
+      if (mode === 'edit') return;
+      if (e.touches.length === 2) {
+        const [a, b] = e.touches;
+        _mobileGesture = {
+          cx: (a.clientX + b.clientX) / 2,
+          cy: (a.clientY + b.clientY) / 2,
+          d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY),
+          z: (getCurrentDoc() || {}).zoom || 1,
+          kind: null,
+        };
+      }
+    }, { passive: true });
+    sc.addEventListener('touchmove', (e) => {
+      if (!_mobileGesture || e.touches.length !== 2 || mode === 'edit') return;
+      e.preventDefault();
+      const [a, b] = e.touches;
+      const cx = (a.clientX + b.clientX) / 2;
+      const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const dx = cx - _mobileGesture.cx;
+      const dd = d - _mobileGesture.d;
+      if (!_mobileGesture.kind) {
+        if (Math.abs(dd) > 10 && Math.abs(dd) > Math.abs(dx) * 0.6) _mobileGesture.kind = 'zoom';
+        else if (Math.abs(dx) > 25) _mobileGesture.kind = 'swipe';
+      }
+      if (_mobileGesture.kind === 'zoom') {
+        const doc = getCurrentDoc();
+        if (!doc) return;
+        doc.zoom = Math.max(0.5, Math.min(3, _mobileGesture.z * (d / _mobileGesture.d)));
+        applyZoom(true);
+      }
+    }, { passive: false });
+    sc.addEventListener('touchend', (e) => {
+      if (!_mobileGesture || e.touches.length > 0) return;
+      const g = _mobileGesture;
+      _mobileGesture = null;
+      if (g.kind === 'swipe') {
+        const dx = e.changedTouches[0].clientX - g.cx;
+        if (Math.abs(dx) > 50) { if (dx < 0) nextSinglePage(); else prevSinglePage(); }
+      } else if (g.kind === 'zoom') {
+        const doc = getCurrentDoc();
+        if (doc) saveDocMeta(doc);
+      }
+    }, { passive: true });
+    sc.addEventListener('touchcancel', () => { _mobileGesture = null; }, { passive: true });
+  }
+}
+
+// ---------- Boot ----------
+
+(async function boot() {
+  renderStaticIcons();
+  bindUI();
+  initDragDrop();
+
+  const local = await loadAllLocal();
+  app.theme = local.theme || 'dark';
+  app.folders = local.folders || [];
+  app.documents = (local.documents || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  if (local.toolState) Object.assign(toolState, local.toolState);
+
+  const urlRoom = new URLSearchParams(window.location.search).get('room');
+  app.room = urlRoom || local.room || 'public';
+
+  updateThemeUI();
+  syncToolControlsUI();
+  renderHome();
+
+  // Connect Firebase Realtime Database in background — never blocks instant local load
+  initFirebaseSync(app.room, {
+    onStateChange: updateSyncUI,
+    onRemoteFolders: mergeRemoteFolders,
+    onRemoteDocs: mergeRemoteDocs,
+    onRemotePagesTree: mergeRemotePagesTree,
+    onRemoteDocElements: mergeRemoteDocElements,
+  });
+})();
