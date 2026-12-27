@@ -25,9 +25,9 @@
         <span class="brandWordmark">CODE BREAKER</span>
       </div>
       <div class="headerRight">
-        <button id="homeSyncBtn" class="syncBtn" data-state="connecting" type="button" title="Cloud Sync Settings">
+        <button id="homeSyncBtn" class="syncBtn" data-state="idle" type="button" title="Link Phone via QR">
           <span class="syncDot"></span>
-          <span id="homeSyncLabel">Connecting</span>
+          <span id="homeSyncLabel">Link Phone</span>
         </button>
         <button id="homeShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="homeThemeBtn" class="btn-ghost btn-icon" type="button" title="Toggle Theme"></button>
@@ -74,9 +74,9 @@
         <span class="brandWordmark" id="folderHeaderName">Folder</span>
       </div>
       <div class="headerRight">
-        <button id="folderSyncBtn" class="syncBtn" data-state="connecting" type="button" title="Cloud Sync Settings">
+        <button id="folderSyncBtn" class="syncBtn" data-state="idle" type="button" title="Link Phone via QR">
           <span class="syncDot"></span>
-          <span id="folderSyncLabel">Connecting</span>
+          <span id="folderSyncLabel">Link Phone</span>
         </button>
         <button id="folderShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="folderThemeBtn" class="btn-ghost btn-icon" type="button" title="Toggle Theme"></button>
@@ -111,9 +111,9 @@
     <div class="topSpacer"></div>
     <span id="saveStatus"></span>
     <div class="topActions">
-      <button id="docSyncBtn" class="syncBtn only-desktop" data-state="connecting" type="button" title="Cloud Sync">
+      <button id="docSyncBtn" class="syncBtn only-desktop" data-state="idle" type="button" title="Link Phone via QR">
         <span class="syncDot"></span>
-        <span id="docSyncLabel">Sync</span>
+        <span id="docSyncLabel">Link Phone</span>
       </button>
       <div class="zoomCluster">
         <button id="zoomOutBtn" type="button" title="Zoom out (Ctrl -)"></button>
@@ -270,50 +270,50 @@
   <button id="btnExitSingle" class="btn-ghost btn-icon" type="button" title="Exit presentation (Esc)"></button>
 </div>
 
-<!-- CLOUD SYNC MODAL -->
+<!-- QR LIVE SYNC MODAL -->
 <div id="syncModal" class="modalBackdrop">
   <div class="modalCard">
     <div class="modalHeader">
-      <h2>Cloud Sync</h2>
+      <h2>Link Phone · Live Sync</h2>
       <button id="syncModalClose" class="btn-ghost btn-icon" type="button"></button>
     </div>
-    <div id="syncBanner" class="syncStatusBanner" data-state="connecting">
+    <div id="syncBanner" class="syncStatusBanner" data-state="idle">
       <span class="syncDot"></span>
       <div>
-        <div id="syncBannerTitle" class="syncStatusBannerTitle">Connecting to Firebase…</div>
-        <div id="syncBannerDesc" class="syncStatusBannerDesc">Project: sync-app-7a7b8</div>
+        <div id="syncBannerTitle" class="syncStatusBannerTitle">Preparing live link…</div>
+        <div id="syncBannerDesc" class="syncStatusBannerDesc">Scan QR with your phone camera to view everything live.</div>
       </div>
     </div>
 
-    <div class="modalField">
-      <label for="syncRoomInput">Shared Workspace Room</label>
-      <div class="modalRow">
-        <input id="syncRoomInput" class="modalInput mono" type="text" value="public" placeholder="public"/>
-        <button id="btnSwitchRoom" class="btn-primary" type="button">Connect</button>
+    <div class="qrPanel">
+      <div id="qrCodeBox" class="qrBoxWrap" aria-label="QR code to link phone"></div>
+      <div class="qrInfoCol">
+        <div class="qrHint">Scan this QR with your phone camera — no login, no setup.</div>
+        <div class="pairCodeRow">
+          <span class="pairCodeLabel">Code</span>
+          <span id="myPairCode" class="pairCodeChip">------</span>
+        </div>
+        <div class="modalRow" style="margin-top:8px">
+          <input id="syncShareLink" class="modalInput mono" type="text" readonly/>
+          <button id="btnCopyRoomLink" type="button"></button>
+        </div>
       </div>
     </div>
 
-    <div class="modalField">
-      <label for="syncShareLink">Shareable Link (anyone with this link joins this room)</label>
+    <div class="pairDivider"><span>Or connect to your PC</span></div>
+
+    <div class="modalField" style="margin-top:0">
       <div class="modalRow">
-        <input id="syncShareLink" class="modalInput mono" type="text" readonly/>
-        <button id="btnCopyRoomLink" type="button"></button>
+        <input id="pairCodeInput" class="modalInput mono" type="text" maxlength="6" placeholder="Enter 6-letter PC code" style="text-transform:uppercase;letter-spacing:0.12em"/>
+        <button id="btnConnectPair" class="btn-primary" type="button">Connect</button>
       </div>
     </div>
 
     <div class="modalActions">
-      <button id="btnForcePush" type="button">Push Local to Cloud</button>
-      <button id="btnRetrySync" class="btn-primary" type="button">Retry Sync</button>
+      <button id="btnDisconnectPair" type="button" style="display:none">Disconnect</button>
+      <button id="btnPullAllFiles" type="button" style="display:none">Pull All Files</button>
+      <button id="btnPushAllFiles" class="btn-primary" type="button">Sync All Files</button>
     </div>
-
-    <details class="rulesHint" id="rulesHintDetails">
-      <summary>Firebase Database Rules (for public access)</summary>
-      <p>If Cloud Sync shows Local Mode, open Firebase Console &rarr; Realtime Database &rarr; Rules and publish these rules so anyone can sync across devices:</p>
-      <pre id="rulesCodeBlock" class="codeBlock"></pre>
-      <div class="modalActions" style="margin-top:10px">
-        <button id="btnCopyRules" type="button">Copy Rules JSON</button>
-      </div>
-    </details>
   </div>
 </div>
 
@@ -391,6 +391,8 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script type="module" src="./js/app.js"></script>
 </body>
 </html>

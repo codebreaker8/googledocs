@@ -18,25 +18,28 @@ import {
   getPageImage,
 } from './storage.js';
 import {
-  initFirebaseSync,
-  connectToRoom,
+  initP2PSync,
+  connectToPairCode,
+  disconnectAllPeers,
+  hasActivePeers,
   getSyncInfo,
-  RECOMMENDED_RTDB_RULES,
   CLIENT_ID,
+  normalizePairCode,
+  sendImageToConn,
+  sendDocElementsBatch,
+  requestPageImageP2P,
+  requestDocElementsP2P,
+  requestAllImagesP2P,
   pushFolder,
   deleteFolderRemote,
   pushDocMeta,
   deleteDocRemote,
   pushPageMeta,
+  deletePageRemote,
   pushPageElements,
   pushPageImage,
-  deletePageRemote,
-  fetchPageImageRemote,
-  fetchDocElementsRemote,
-  watchDocumentElements,
-  unwatchDocumentElements,
-  pushEntireWorkspace,
-} from './firebase-sync.js';
+  pushWorkspaceSnapshot,
+} from './p2p-sync.js';
 import {
   PageInstance,
   buildPageBlock,
@@ -64,7 +67,7 @@ const IS_MOBILE =
 
 let app = {
   theme: 'dark',
-  room: 'public',
+  hostPairCode: '',
   folders: [],
   documents: [],
   toolState: null,
@@ -223,7 +226,6 @@ function renderStaticIcons() {
   $('syncModalClose').innerHTML = icon('close');
   $('shortcutsCloseBtn').innerHTML = icon('close');
   $('btnCopyRoomLink').innerHTML = `${icon('copy', 'ic-sm')}<span>Copy</span>`;
-  $('rulesCodeBlock').textContent = RECOMMENDED_RTDB_RULES;
 }
 
 function updateThemeUI() {
@@ -261,16 +263,57 @@ function persistToolState() {
   }).catch(() => {});
 }
 
-// ---------- Cloud Sync UI & Handlers ----------
+// ---------- QR Live Sync (P2P WebRTC) UI & Handlers ----------
 
-function updateSyncUI({ state, error, room }) {
-  const shortLabel = {
-    connecting: 'Connecting',
-    online: 'Live Sync',
-    syncing: 'Syncing…',
-    local: 'Local Mode',
-    error: 'Offline',
-  }[state] || 'Local Mode';
+let _lastQrUrl = '';
+let _autoPairAttempted = false;
+
+function buildPairUrl(code) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('room');
+  if (code) url.searchParams.set('pair', code);
+  else url.searchParams.delete('pair');
+  return url.toString();
+}
+
+function renderQRCode(text) {
+  const box = $('qrCodeBox');
+  if (!box || !text) return;
+  if (_lastQrUrl === text && box.childNodes.length > 0) return;
+  _lastQrUrl = text;
+  box.innerHTML = '';
+  if (window.QRCode) {
+    try {
+      new window.QRCode(box, {
+        text,
+        width: 140,
+        height: 140,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0,
+      });
+    } catch (_) {
+      box.textContent = text;
+    }
+  } else {
+    box.textContent = 'QR loading…';
+  }
+}
+
+function updateSyncUI({ state, error, myCode, pairedHostCode, peerCount }) {
+  const activeCount = Number(peerCount) || 0;
+  const code = myCode || app.hostPairCode || '';
+
+  const shortLabel =
+    state === 'online'
+      ? activeCount > 1
+        ? `Live (${activeCount})`
+        : 'Live'
+      : state === 'connecting'
+      ? 'Connecting'
+      : state === 'error'
+      ? 'Offline'
+      : 'Link Phone';
 
   [
     ['homeSyncBtn', 'homeSyncLabel'],
@@ -280,7 +323,7 @@ function updateSyncUI({ state, error, room }) {
     const btn = $(btnId);
     const lbl = $(lblId);
     if (btn) btn.dataset.state = state;
-    if (lbl) lbl.textContent = btnId === 'docSyncBtn' && state === 'online' ? 'Live' : shortLabel;
+    if (lbl) lbl.textContent = shortLabel;
   });
 
   const banner = $('syncBanner');
@@ -289,37 +332,39 @@ function updateSyncUI({ state, error, room }) {
   if (banner && title && desc) {
     banner.dataset.state = state;
     if (state === 'online') {
-      title.textContent = 'Connected — Live Cloud Sync Active';
-      desc.textContent = `Room "${room}" on sync-app-7a7b8 syncs across all devices in real time.`;
-    } else if (state === 'syncing') {
-      title.textContent = 'Syncing changes…';
-      desc.textContent = `Updating room "${room}" on Firebase Realtime Database.`;
+      title.textContent = `Connected — Live Sync ON (${activeCount} device${activeCount > 1 ? 's' : ''})`;
+      desc.textContent = pairedHostCode
+        ? `Linked directly to ${pairedHostCode}. Every screenshot, page & mark syncs live.`
+        : 'Every screenshot, page & mark syncs live between your PC and phone.';
     } else if (state === 'connecting') {
-      title.textContent = 'Connecting to Firebase…';
-      desc.textContent = `Joining room "${room}" on sync-app-7a7b8.`;
-    } else if (state === 'local') {
-      title.textContent = 'Local Mode (Database rules restricted)';
-      desc.textContent =
-        error ||
-        'Your work saves instantly in this browser. Publish the rules below in Firebase Console to enable live sync for everyone.';
-      const details = $('rulesHintDetails');
-      if (details) details.open = true;
+      title.textContent = 'Connecting to PC…';
+      desc.textContent = pairedHostCode
+        ? `Establishing direct live link with ${pairedHostCode}. Keep your PC tab open.`
+        : 'Establishing direct live link…';
+    } else if (state === 'ready') {
+      title.textContent = 'Ready to link — Scan QR';
+      desc.textContent = 'Scan this QR with your phone camera (or enter the 6-letter code) for live sync.';
+    } else if (state === 'error') {
+      title.textContent = 'Offline — Local Storage Active';
+      desc.textContent = error || 'Check internet connection to enable live QR sync.';
     } else {
-      title.textContent = 'Offline — Using Local Storage';
-      desc.textContent = error || 'Changes are cached locally and will sync when back online.';
+      title.textContent = 'Preparing live link…';
+      desc.textContent = 'Generating your direct QR code…';
     }
   }
 
+  const codeEl = $('myPairCode');
+  if (codeEl) codeEl.textContent = code || '------';
+
   const linkInput = $('syncShareLink');
-  if (linkInput) {
-    const url = new URL(window.location.href);
-    url.searchParams.set('room', room || app.room);
-    linkInput.value = url.toString();
-  }
-  const roomInput = $('syncRoomInput');
-  if (roomInput && document.activeElement !== roomInput) {
-    roomInput.value = room || app.room;
-  }
+  const pairUrl = buildPairUrl(code);
+  if (linkInput) linkInput.value = pairUrl;
+  if (code) renderQRCode(pairUrl);
+
+  const btnDisc = $('btnDisconnectPair');
+  const btnPull = $('btnPullAllFiles');
+  if (btnDisc) btnDisc.style.display = activeCount > 0 ? '' : 'none';
+  if (btnPull) btnPull.style.display = activeCount > 0 ? '' : 'none';
 }
 
 function openSyncModal() {
@@ -331,31 +376,125 @@ function closeSyncModal() {
   $('syncModal').classList.remove('open');
 }
 
-async function switchRoom(newRoom) {
-  const cleaned = String(newRoom || 'public')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '') || 'public';
-  app.room = cleaned;
-  await putMeta('room', cleaned);
-  const url = new URL(window.location.href);
-  url.searchParams.set('room', cleaned);
-  window.history.replaceState({}, '', url.toString());
-  const ok = await connectToRoom(cleaned);
-  if (ok) {
-    if (currentDocId) watchDocumentElements(currentDocId);
-    showToast(`Joined room "${cleaned}"`, 'success');
-  } else {
-    showToast('Room saved locally (check Firebase rules)', '');
+function buildWorkspaceIndexPayload() {
+  const pagesTree = {};
+  const docsMeta = app.documents.map((doc) => {
+    const pMap = {};
+    for (const pg of doc.pages || []) {
+      pMap[pg.id] = {
+        id: pg.id,
+        width: pg.width || 800,
+        height: pg.height || 1131,
+        blankImage: !!pg.blankImage,
+        annotationsHidden: !!pg.annotationsHidden,
+        starred: !!pg.starred,
+        tag: pg.tag || '',
+        pageElement: pg.pageElement || null,
+        updatedAt: pg.updatedAt || 0,
+        _by: CLIENT_ID,
+      };
+    }
+    pagesTree[doc.id] = pMap;
+    return {
+      id: doc.id,
+      name: doc.name,
+      folderId: doc.folderId || null,
+      createdAt: doc.createdAt || Date.now(),
+      updatedAt: doc.updatedAt || Date.now(),
+      zoom: doc.zoom || 1,
+      zoomLocked: !!doc.zoomLocked,
+      pageOrder: (doc.pages || []).map((p) => p.id),
+      _by: CLIENT_ID,
+    };
+  });
+  const foldersMeta = app.folders.map((f) => ({
+    id: f.id,
+    name: f.name,
+    createdAt: f.createdAt || Date.now(),
+    _by: CLIENT_ID,
+  }));
+  return { folders: foldersMeta, docs: docsMeta, pages: pagesTree };
+}
+
+async function streamAllImagesToTarget(conn = null) {
+  let sent = 0;
+  for (const doc of app.documents) {
+    for (const pg of doc.pages || []) {
+      if (pg.blankImage) continue;
+      let url = pg.baseDataUrl || null;
+      if (!url) {
+        const localIm = await getPageImage(doc.id, pg.id).catch(() => null);
+        if (localIm && localIm.baseDataUrl) {
+          url = localIm.baseDataUrl;
+          pg.baseDataUrl = url;
+        }
+      }
+      if (url) {
+        if (conn) sendImageToConn(conn, doc.id, pg.id, url, pg.width, pg.height);
+        else pushPageImage(doc.id, pg.id, url, pg.width, pg.height);
+        sent++;
+      }
+    }
   }
+  return sent;
+}
+
+async function sendSingleImageToConn(conn, docId, pageId) {
+  const doc = app.documents.find((d) => d.id === docId);
+  const pg = doc?.pages?.find((p) => p.id === pageId);
+  if (!pg || pg.blankImage) return;
+  let url = pg.baseDataUrl || null;
+  if (!url) {
+    const localIm = await getPageImage(docId, pageId).catch(() => null);
+    if (localIm && localIm.baseDataUrl) {
+      url = localIm.baseDataUrl;
+      pg.baseDataUrl = url;
+    }
+  }
+  if (url) sendImageToConn(conn, docId, pageId, url, pg.width, pg.height);
+}
+
+function sendDocElementsToConn(conn, docId) {
+  const doc = app.documents.find((d) => d.id === docId);
+  if (!doc) return;
+  const elsMap = {};
+  for (const pg of doc.pages || []) {
+    const inst = pageInstances[pg.id];
+    const items = inst ? inst.elements : pg.elements || [];
+    elsMap[pg.id] = {
+      items: items.map((el) => {
+        const c = { ...el };
+        delete c._img;
+        return c;
+      }),
+      updatedAt: pg.updatedAt || 0,
+      _by: CLIENT_ID,
+    };
+  }
+  sendDocElementsBatch(conn, docId, elsMap);
+}
+
+function applyRemoteImage(docId, pageId, baseDataUrl, width, height) {
+  if (!baseDataUrl) return;
+  const doc = app.documents.find((d) => d.id === docId);
+  if (!doc) return;
+  const pg = (doc.pages || []).find((p) => p.id === pageId);
+  if (!pg) return;
+  pg.baseDataUrl = baseDataUrl;
+  if (width) pg.width = width;
+  if (height) pg.height = height;
+  putPageImage(docId, pageId, baseDataUrl, pg.width, pg.height).catch(() => {});
+  const inst = pageInstances[pageId];
+  if (inst) inst.updatePageImage(baseDataUrl);
+  setMobilePageImage(pageId, baseDataUrl);
+  if ($('screenHome').classList.contains('active')) renderHome();
+  else if ($('screenFolder').classList.contains('active')) renderFolder();
 }
 
 function mergeRemoteFolders(remoteFolders) {
   let changed = false;
   const localMap = new Map(app.folders.map((f) => [f.id, f]));
-  for (const rf of remoteFolders) {
+  for (const rf of remoteFolders || []) {
     if (!rf || !rf.id || rf._by === CLIENT_ID) continue;
     const existing = localMap.get(rf.id);
     if (!existing || existing.name !== rf.name) {
@@ -371,11 +510,36 @@ function mergeRemoteFolders(remoteFolders) {
   }
 }
 
+function handleRemoteFolderDel(folderId) {
+  if (!folderId) return;
+  const before = app.folders.length;
+  app.folders = app.folders.filter((f) => f.id !== folderId);
+  if (app.folders.length === before) return;
+  deleteFolderLocal(folderId).catch(() => {});
+  for (const d of app.documents) {
+    if (d.folderId === folderId) {
+      d.folderId = null;
+      putDocMeta({
+        id: d.id,
+        name: d.name,
+        folderId: null,
+        createdAt: d.createdAt,
+        updatedAt: d.updatedAt,
+        zoom: d.zoom,
+        zoomLocked: !!d.zoomLocked,
+        pageOrder: (d.pages || []).map((p) => p.id),
+      }).catch(() => {});
+    }
+  }
+  if (currentFolderId === folderId) goHome();
+  else if ($('screenHome').classList.contains('active')) renderHome();
+}
+
 function mergeRemoteDocs(remoteDocs) {
   let changed = false;
   const localMap = new Map(app.documents.map((d) => [d.id, d]));
 
-  for (const rd of remoteDocs) {
+  for (const rd of remoteDocs || []) {
     if (!rd || !rd.id || rd._by === CLIENT_ID) continue;
     const existing = localMap.get(rd.id);
     const remoteUpdated = rd.updatedAt || 0;
@@ -435,6 +599,17 @@ function mergeRemoteDocs(remoteDocs) {
   }
 }
 
+function handleRemoteDocDel(docId) {
+  if (!docId) return;
+  const before = app.documents.length;
+  app.documents = app.documents.filter((d) => d.id !== docId);
+  if (app.documents.length === before) return;
+  deleteDocLocal(docId).catch(() => {});
+  if (currentDocId === docId) closeDoc();
+  else if ($('screenHome').classList.contains('active')) renderHome();
+  else if ($('screenFolder').classList.contains('active')) renderFolder();
+}
+
 async function mergeRemotePagesTree(pagesTree) {
   if (!pagesTree || typeof pagesTree !== 'object') return;
   let currentDocChanged = false;
@@ -463,22 +638,11 @@ async function mergeRemotePagesTree(pagesTree) {
         };
         existingMap.set(pageId, np);
         await putPageMeta(docId, np).catch(() => {});
-        // Lazy-fetch page image if not blank
         if (!np.blankImage) {
-          fetchPageImageRemote(docId, pageId).then((im) => {
-            if (im && im.baseDataUrl) {
-              np.baseDataUrl = im.baseDataUrl;
-              putPageImage(docId, pageId, im.baseDataUrl, np.width, np.height).catch(() => {});
-              const inst = pageInstances[pageId];
-              if (inst) inst.updatePageImage(im.baseDataUrl);
-              setMobilePageImage(pageId, im.baseDataUrl);
-              if ($('screenHome').classList.contains('active')) renderHome();
-              else if ($('screenFolder').classList.contains('active')) renderFolder();
-            }
-          });
+          requestPageImageP2P(docId, pageId);
         }
         if (docId === currentDocId) currentDocChanged = true;
-      } else if ((pm.updatedAt || 0) > (ex.updatedAt || 0)) {
+      } else if ((pm.updatedAt || 0) >= (ex.updatedAt || 0)) {
         ex.width = pm.width || ex.width;
         ex.height = pm.height || ex.height;
         ex.blankImage = !!pm.blankImage;
@@ -488,6 +652,9 @@ async function mergeRemotePagesTree(pagesTree) {
         ex.pageElement = pm.pageElement || ex.pageElement;
         ex.updatedAt = pm.updatedAt || ex.updatedAt;
         await putPageMeta(docId, ex).catch(() => {});
+        if (!ex.blankImage && !ex.baseDataUrl) {
+          requestPageImageP2P(docId, pageId);
+        }
         const inst = pageInstances[pageId];
         if (inst) {
           if (pm.pageElement) inst.pageElement = { ...pm.pageElement };
@@ -495,6 +662,7 @@ async function mergeRemotePagesTree(pagesTree) {
           inst.scheduleRender();
           inst.updateThumbnail();
         }
+        if (docId === currentDocId) currentDocChanged = true;
       }
     }
 
@@ -515,24 +683,36 @@ async function mergeRemotePagesTree(pagesTree) {
   }
 }
 
+function handleRemotePageDel(docId, pageId) {
+  const doc = app.documents.find((d) => d.id === docId);
+  if (!doc) return;
+  const before = (doc.pages || []).length;
+  doc.pages = (doc.pages || []).filter((p) => p.id !== pageId);
+  if (doc.pages.length === before) return;
+  deletePageLocal(docId, pageId).catch(() => {});
+  if (docId === currentDocId) renderDocument();
+}
+
 function mergeRemoteDocElements(docId, elsMap) {
-  if (docId !== currentDocId || !elsMap) return;
-  const doc = getCurrentDoc();
+  if (!elsMap) return;
+  const doc = app.documents.find((d) => d.id === docId);
   if (!doc) return;
 
   for (const [pageId, payload] of Object.entries(elsMap)) {
     if (!payload || payload._by === CLIENT_ID) continue;
-    const pg = doc.pages.find((p) => p.id === pageId);
+    const pg = (doc.pages || []).find((p) => p.id === pageId);
     if (!pg) continue;
-    if ((payload.updatedAt || 0) <= (pg.updatedAt || 0)) continue;
+    if ((payload.updatedAt || 0) < (pg.updatedAt || 0)) continue;
 
     const items = Array.isArray(payload.items) ? payload.items : [];
     pg.elements = items;
     pg.updatedAt = payload.updatedAt || Date.now();
     putPageElements(docId, pageId, items, pg.updatedAt).catch(() => {});
-    const inst = pageInstances[pageId];
-    if (inst) inst.applyRemoteElements(items);
-    updateMobilePageAnnotations(pg);
+    if (docId === currentDocId) {
+      const inst = pageInstances[pageId];
+      if (inst) inst.applyRemoteElements(items);
+      updateMobilePageAnnotations(pg);
+    }
   }
 }
 
@@ -822,7 +1002,6 @@ function goScreen(id) {
 function goHome() {
   currentFolderId = null;
   currentDocId = null;
-  unwatchDocumentElements();
   renderHome();
   goScreen('screenHome');
 }
@@ -872,7 +1051,6 @@ function closeDoc() {
   pageImageClipboard = null;
   selectedPages.clear();
   selectedPagesAnchor = -1;
-  unwatchDocumentElements();
   if (currentFolderId) openFolder(currentFolderId);
   else goHome();
 }
@@ -1231,11 +1409,8 @@ async function openDocument(id) {
   updateHistoryButtons();
   updateSyncUI(getSyncInfo());
 
-  // Subscribe to live element updates & pull latest annotations from cloud
-  watchDocumentElements(id);
-  fetchDocElementsRemote(id).then((elsMap) => {
-    if (elsMap) mergeRemoteDocElements(id, elsMap);
-  });
+  // Ask connected peer (if any) for latest annotations on this doc
+  requestDocElementsP2P(id);
 }
 
 // ---------- Document Rendering ----------
@@ -1719,22 +1894,15 @@ function renderMobilePdfViewer(doc) {
       }
     }
 
-    // Lazy-hydrate page image from local IDB or Firebase if missing
+    // Lazy-hydrate page image from local IDB or request over P2P live link
     if (!pg.blankImage && !pg.baseDataUrl) {
       getPageImage(doc.id, pg.id).then((localIm) => {
         if (localIm && localIm.baseDataUrl) {
           pg.baseDataUrl = localIm.baseDataUrl;
           setMobilePageImage(pg.id, localIm.baseDataUrl);
         } else {
-          fetchPageImageRemote(doc.id, pg.id).then((remoteIm) => {
-            if (remoteIm && remoteIm.baseDataUrl) {
-              pg.baseDataUrl = remoteIm.baseDataUrl;
-              putPageImage(doc.id, pg.id, remoteIm.baseDataUrl, pg.width, pg.height).catch(() => {});
-              setMobilePageImage(pg.id, remoteIm.baseDataUrl);
-            } else {
-              sheet.classList.remove('loading');
-            }
-          });
+          const requested = requestPageImageP2P(doc.id, pg.id);
+          if (!requested) sheet.classList.remove('loading');
         }
       });
     }
@@ -1906,19 +2074,14 @@ function renderDocument() {
     frag.appendChild(viewport);
     pageInstances[pg.id] = new PageInstance(pg, block, canvasHooks);
 
-    // Ensure lazy image hydration if missing locally
+    // Ensure lazy image hydration from local IDB or connected P2P peer
     if (!pg.blankImage && !pg.baseDataUrl) {
       getPageImage(doc.id, pg.id).then((localIm) => {
         if (localIm && localIm.baseDataUrl) {
+          pg.baseDataUrl = localIm.baseDataUrl;
           pageInstances[pg.id]?.updatePageImage(localIm.baseDataUrl);
         } else {
-          fetchPageImageRemote(doc.id, pg.id).then((remoteIm) => {
-            if (remoteIm && remoteIm.baseDataUrl) {
-              pg.baseDataUrl = remoteIm.baseDataUrl;
-              putPageImage(doc.id, pg.id, remoteIm.baseDataUrl, pg.width, pg.height).catch(() => {});
-              pageInstances[pg.id]?.updatePageImage(remoteIm.baseDataUrl);
-            }
-          });
+          requestPageImageP2P(doc.id, pg.id);
         }
       });
     }
@@ -2899,12 +3062,6 @@ async function exportPDF() {
         const localIm = await getPageImage(doc.id, pg.id).catch(() => null);
         if (localIm && localIm.baseDataUrl) {
           pg.baseDataUrl = localIm.baseDataUrl;
-        } else {
-          const remoteIm = await fetchPageImageRemote(doc.id, pg.id).catch(() => null);
-          if (remoteIm && remoteIm.baseDataUrl) {
-            pg.baseDataUrl = remoteIm.baseDataUrl;
-            putPageImage(doc.id, pg.id, remoteIm.baseDataUrl, pg.width, pg.height).catch(() => {});
-          }
         }
       }
       if (pg.baseDataUrl) {
@@ -3098,39 +3255,53 @@ function bindUI() {
     if (e.target === $('syncModal')) closeSyncModal();
   };
 
-  $('btnSwitchRoom').onclick = () => switchRoom($('syncRoomInput').value);
-  $('syncRoomInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') switchRoom($('syncRoomInput').value);
+  const handleConnectPair = async () => {
+    const raw = normalizePairCode($('pairCodeInput').value);
+    if (raw.length !== 6) {
+      showToast('Enter a valid 6-letter code', 'error');
+      return;
+    }
+    const res = await connectToPairCode(raw);
+    if (res.ok) {
+      await putMeta('lastPairCode', raw).catch(() => {});
+      $('pairCodeInput').value = raw;
+      showToast(`Linked to ${raw} — Live Sync ON!`, 'success');
+    } else {
+      showToast(res.error || 'Could not connect to PC', 'error');
+    }
+  };
+  $('btnConnectPair').onclick = handleConnectPair;
+  $('pairCodeInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') handleConnectPair();
   });
   $('btnCopyRoomLink').onclick = async () => {
     try {
       await navigator.clipboard.writeText($('syncShareLink').value);
-      showToast('Room link copied', 'success');
+      showToast('Pair link copied', 'success');
     } catch (_) {
       $('syncShareLink').select();
       showToast('Select and copy the link', '');
     }
   };
-  $('btnCopyRules').onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(RECOMMENDED_RTDB_RULES);
-      showToast('Rules JSON copied', 'success');
-    } catch (_) {
-      showToast('Copy failed — select manually', 'error');
-    }
+  $('btnDisconnectPair').onclick = () => {
+    disconnectAllPeers();
+    putMeta('lastPairCode', '').catch(() => {});
+    showToast('Disconnected from live link', '');
   };
-  $('btnRetrySync').onclick = async () => {
-    const ok = await connectToRoom(app.room);
-    if (ok) {
-      if (currentDocId) watchDocumentElements(currentDocId);
-      showToast('Connected to Firebase!', 'success');
-    } else {
-      showToast('Still blocked — update RTDB rules first', 'error');
-    }
+  $('btnPullAllFiles').onclick = () => {
+    const ok = requestAllImagesP2P();
+    showToast(ok ? 'Pulling all files from connected device…' : 'Scan QR to link devices first', ok ? 'success' : 'error');
   };
-  $('btnForcePush').onclick = async () => {
-    const ok = await pushEntireWorkspace(app.folders, app.documents);
-    showToast(ok ? 'Workspace pushed to cloud' : 'Cloud write unavailable (Local Mode)', ok ? 'success' : 'error');
+  $('btnPushAllFiles').onclick = async () => {
+    if (!hasActivePeers()) {
+      showToast('Scan QR on your phone to link devices first', 'error');
+      return;
+    }
+    const snap = buildWorkspaceIndexPayload();
+    pushWorkspaceSnapshot(snap);
+    showToast('Syncing all files live…');
+    const count = await streamAllImagesToTarget(null);
+    showToast(`Synced ${app.documents.length} doc(s) & ${count} screenshot(s)`, 'success');
   };
 
   // Dashboard actions
@@ -3539,26 +3710,84 @@ function bindUI() {
   app.documents = (local.documents || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (local.toolState) Object.assign(toolState, local.toolState);
 
-  const [savedNight, savedLastPages] = await Promise.all([
+  const [savedNight, savedLastPages, savedHostCode, savedLastPair] = await Promise.all([
     getMeta('nightInvert').catch(() => false),
     getMeta('lastPages').catch(() => ({})),
+    getMeta('hostPairCode').catch(() => ''),
+    getMeta('lastPairCode').catch(() => ''),
   ]);
   nightInvert = !!savedNight;
   lastPages = savedLastPages && typeof savedLastPages === 'object' ? savedLastPages : {};
+  app.hostPairCode = normalizePairCode(savedHostCode);
 
-  const urlRoom = new URLSearchParams(window.location.search).get('room');
-  app.room = urlRoom || local.room || 'public';
+  const urlPair = normalizePairCode(new URLSearchParams(window.location.search).get('pair'));
+  if ($('pairCodeInput') && (urlPair || savedLastPair)) {
+    $('pairCodeInput').value = urlPair || normalizePairCode(savedLastPair);
+  }
 
   updateThemeUI();
   syncToolControlsUI();
   renderHome();
 
-  // Connect Firebase Realtime Database in background — never blocks instant local load
-  initFirebaseSync(app.room, {
+  // Start direct P2P WebRTC live sync (QR code pairing — zero Firebase, zero login)
+  initP2PSync(app.hostPairCode, {
+    onReady: (code) => {
+      app.hostPairCode = code;
+      putMeta('hostPairCode', code).catch(() => {});
+      updateSyncUI(getSyncInfo());
+      if (urlPair && urlPair.length === 6 && urlPair !== code && !_autoPairAttempted) {
+        _autoPairAttempted = true;
+        connectToPairCode(urlPair).then((res) => {
+          if (res.ok) {
+            putMeta('lastPairCode', urlPair).catch(() => {});
+            showToast(`Linked to PC (${urlPair}) — loading live!`, 'success');
+          } else {
+            showToast(res.error || 'Keep PC tab open & try Connect', 'error');
+          }
+        });
+      }
+    },
     onStateChange: updateSyncUI,
-    onRemoteFolders: mergeRemoteFolders,
-    onRemoteDocs: mergeRemoteDocs,
-    onRemotePagesTree: mergeRemotePagesTree,
-    onRemoteDocElements: mergeRemoteDocElements,
+    onPeerConnected: ({ isOutgoing }) => {
+      showToast('Device linked — Live Sync ON', 'success');
+      if (isOutgoing) {
+        const info = getSyncInfo();
+        if (info.pairedHostCode) putMeta('lastPairCode', info.pairedHostCode).catch(() => {});
+      }
+    },
+    onWorkspaceRequested: () => buildWorkspaceIndexPayload(),
+    onRemoteIndex: async (folders, docs, pagesTree) => {
+      mergeRemoteFolders(folders);
+      mergeRemoteDocs(docs);
+      await mergeRemotePagesTree(pagesTree);
+    },
+    onAllImagesRequested: (conn) => {
+      streamAllImagesToTarget(conn);
+    },
+    onImageRequested: (docId, pageId, conn) => {
+      sendSingleImageToConn(conn, docId, pageId);
+    },
+    onDocElementsRequested: (docId, conn) => {
+      sendDocElementsToConn(conn, docId);
+    },
+    onRemoteFolderPut: (folder) => mergeRemoteFolders([folder]),
+    onRemoteFolderDel: handleRemoteFolderDel,
+    onRemoteDocPut: (docMeta) => mergeRemoteDocs([docMeta]),
+    onRemoteDocDel: handleRemoteDocDel,
+    onRemotePagePut: (docId, pageMeta) => {
+      if (docId && pageMeta && pageMeta.id) {
+        mergeRemotePagesTree({ [docId]: { [pageMeta.id]: pageMeta } });
+      }
+    },
+    onRemotePageDel: handleRemotePageDel,
+    onRemoteElementsPut: (docId, pageId, items, updatedAt) => {
+      mergeRemoteDocElements(docId, {
+        [pageId]: { items, updatedAt, _by: 'remote' },
+      });
+    },
+    onRemoteDocElementsBatch: (docId, elsMap) => mergeRemoteDocElements(docId, elsMap),
+    onRemoteImagePut: (docId, pageId, baseDataUrl, width, height) => {
+      applyRemoteImage(docId, pageId, baseDataUrl, width, height);
+    },
   });
 })();
