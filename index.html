@@ -201,7 +201,50 @@
   <button id="sidebarToggle" class="sidebarToggle" type="button" title="Toggle Pages Sidebar"></button>
   <aside id="pageSidebar" class="pageSidebar"></aside>
   <div id="docScroll" class="docScroll"></div>
-  <div id="gpdfPageChip" class="gpdfPageChip only-mobile" aria-live="polite">1 / 1</div>
+  <button id="gpdfPageChip" class="gpdfPageChip only-mobile" type="button" aria-label="Open page navigator">1 / 1</button>
+</div>
+
+<!-- MOBILE PAGE NAVIGATOR SHEET -->
+<div id="gpdfNavSheet" class="sheetBackdrop" aria-hidden="true">
+  <div class="sheetPanel" role="dialog" aria-label="Page options">
+    <div class="sheetHandle"></div>
+    <div class="sheetTopRow">
+      <div class="sheetTitleWrap">
+        <strong id="navSheetPageLabel">Page 1 of 1</strong>
+        <span id="navSheetStarCount" class="sheetSub">0 starred</span>
+      </div>
+      <button id="navSheetClose" class="btn-ghost btn-icon" type="button" aria-label="Close"></button>
+    </div>
+
+    <div class="sheetJumpRow">
+      <input id="navJumpInput" class="modalInput mono" type="number" min="1" inputmode="numeric" placeholder="Go to page…"/>
+      <button id="navJumpBtn" class="btn-primary" type="button">Go</button>
+    </div>
+
+    <div class="sheetActionsRow">
+      <button id="navStarBtn" class="sheetActBtn" type="button"></button>
+      <button id="navRotateBtn" class="sheetActBtn" type="button"></button>
+      <button id="navNightBtn" class="sheetActBtn" type="button"></button>
+      <button id="navSaveImgBtn" class="sheetActBtn" type="button"></button>
+      <button id="navDeleteBtn" class="sheetActBtn danger" type="button"></button>
+    </div>
+
+    <div class="sheetSectionLabel">Tag this screenshot</div>
+    <div id="navTagRow" class="sheetTagRow">
+      <button class="sheetTagBtn" data-tag="" type="button">None</button>
+      <button class="sheetTagBtn" data-tag="Formula" type="button">Formula</button>
+      <button class="sheetTagBtn" data-tag="PYQ" type="button">PYQ</button>
+      <button class="sheetTagBtn" data-tag="Doubt" type="button">Doubt</button>
+      <button class="sheetTagBtn" data-tag="Mistake" type="button">Mistake</button>
+      <button class="sheetTagBtn" data-tag="Revise" type="button">Revise</button>
+    </div>
+
+    <div class="sheetSectionRow">
+      <span class="sheetSectionLabel">Quick filter</span>
+      <button id="navFilterToggle" class="sheetFilterBtn" type="button">All Pages</button>
+    </div>
+    <div id="navJumpGrid" class="sheetJumpGrid"></div>
+  </div>
 </div>
 
 <!-- PRESENTATION OVERLAYS -->

@@ -162,3 +162,62 @@ export function confirmModal({ title, message, confirmText = 'Confirm', danger =
     requestAnimationFrame(() => okBtn.focus());
   });
 }
+
+export function choiceModal({ title, message, choices = [] }) {
+  return new Promise((resolve) => {
+    const backdrop = document.getElementById('dialogModal');
+    const card = document.getElementById('dialogCard');
+    card.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'modalHeader';
+    const h2 = document.createElement('h2');
+    h2.textContent = title;
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'btn-ghost btn-icon';
+    closeBtn.type = 'button';
+    closeBtn.innerHTML = icon('close');
+    header.append(h2, closeBtn);
+
+    const body = document.createElement('p');
+    body.className = 'modalBody';
+    body.textContent = message;
+
+    const actions = document.createElement('div');
+    actions.className = 'modalActions';
+
+    const cleanup = (val) => {
+      backdrop.classList.remove('open');
+      backdrop.onclick = null;
+      document.removeEventListener('keydown', onKey);
+      resolve(val);
+    };
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cleanup(null);
+      }
+    };
+
+    choices.forEach((ch) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = ch.label;
+      if (ch.variant === 'primary') btn.className = 'btn-primary';
+      else if (ch.variant === 'danger') btn.className = 'btn-danger';
+      btn.onclick = () => cleanup(ch.value);
+      actions.appendChild(btn);
+    });
+
+    closeBtn.onclick = () => cleanup(null);
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) cleanup(null);
+    };
+    document.addEventListener('keydown', onKey);
+
+    card.append(header, body, actions);
+    backdrop.classList.add('open');
+  });
+}
+

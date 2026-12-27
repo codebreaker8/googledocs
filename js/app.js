@@ -1,9 +1,10 @@
 'use strict';
 
 import { icon } from './icons.js';
-import { showToast, promptModal, confirmModal } from './ui-modals.js';
+import { showToast, promptModal, confirmModal, choiceModal } from './ui-modals.js';
 import {
   loadAllLocal,
+  getMeta,
   putMeta,
   putFolder,
   deleteFolderLocal,
@@ -97,6 +98,13 @@ let _gpdfLastWidth = 0;
 let _gpdfCanvases = new Map();
 let _gpdfScrollHandler = null;
 let _renderedAsMobile = null;
+let mobileStarredOnly = false;
+let sidebarStarredOnly = false;
+let nightInvert = false;
+let lastPages = {};
+let _lastPageSaveTimer = null;
+let _restoreLastPageForDoc = null;
+let _gpdfActivePageNum = 1;
 
 const toolState = {
   tool: 'select',
@@ -446,6 +454,8 @@ async function mergeRemotePagesTree(pagesTree) {
           height: pm.height || 1131,
           blankImage: !!pm.blankImage,
           annotationsHidden: !!pm.annotationsHidden,
+          starred: !!pm.starred,
+          tag: pm.tag || '',
           pageElement: pm.pageElement || null,
           updatedAt: pm.updatedAt || 0,
           elements: [],
@@ -473,6 +483,8 @@ async function mergeRemotePagesTree(pagesTree) {
         ex.height = pm.height || ex.height;
         ex.blankImage = !!pm.blankImage;
         ex.annotationsHidden = !!pm.annotationsHidden;
+        ex.starred = !!pm.starred;
+        ex.tag = pm.tag || '';
         ex.pageElement = pm.pageElement || ex.pageElement;
         ex.updatedAt = pm.updatedAt || ex.updatedAt;
         await putPageMeta(docId, ex).catch(() => {});
@@ -850,6 +862,7 @@ function destroyMobilePdfViewer() {
 
 function closeDoc() {
   if (mode !== 'edit') exitSinglePage();
+  closePageNavSheet();
   destroyMobilePdfViewer();
   Object.values(pageInstances).forEach((inst) => inst.destroy());
   pageInstances = {};
@@ -940,9 +953,16 @@ function makeDocCard(d) {
   nameEl.className = 'cardName';
   nameEl.textContent = d.name;
   const pageCount = (d.pages || []).length;
+  const starredCount = (d.pages || []).filter((p) => p.starred).length;
   const metaEl = document.createElement('div');
   metaEl.className = 'cardMeta';
   metaEl.textContent = `${pageCount} page${pageCount !== 1 ? 's' : ''} · ${formatRelative(d.updatedAt || d.createdAt)}`;
+  if (starredCount > 0) {
+    const sp = document.createElement('span');
+    sp.className = 'cardStarBadge';
+    sp.textContent = ` · ★ ${starredCount}`;
+    metaEl.appendChild(sp);
+  }
   info.append(nameEl, metaEl);
   body.appendChild(info);
 
@@ -1201,7 +1221,11 @@ async function openDocument(id) {
   }
   selectedPages.clear();
   selectedPagesAnchor = -1;
-  activePageId = doc.pages.length > 0 ? doc.pages[0].id : null;
+  mobileStarredOnly = false;
+  const savedPid = lastPages[id];
+  const hasSaved = savedPid && doc.pages.some((p) => p.id === savedPid);
+  activePageId = hasSaved ? savedPid : (doc.pages.length > 0 ? doc.pages[0].id : null);
+  _restoreLastPageForDoc = hasSaved ? id : null;
   renderDocument();
   updateZoomLockUI();
   updateHistoryButtons();
@@ -1242,12 +1266,232 @@ function getCanonicalPageLayout(pg) {
 function showMobilePageChip(pageNum, total) {
   const chip = $('gpdfPageChip');
   if (!chip || total <= 0) return;
-  chip.textContent = `${pageNum} / ${total}`;
+  _gpdfActivePageNum = pageNum;
+  const doc = getCurrentDoc();
+  const pg = doc && doc.pages.find((p) => p.id === activePageId);
+  const starHtml = pg && pg.starred ? '<span class="chipStar">★</span>' : '';
+  const suffix = mobileStarredOnly ? ' · ★' : '';
+  chip.innerHTML = `${starHtml}${pageNum} / ${total}${suffix}`;
   chip.classList.add('visible');
   clearTimeout(_gpdfChipTimer);
   _gpdfChipTimer = setTimeout(() => {
     chip.classList.remove('visible');
-  }, 1600);
+  }, 1800);
+}
+
+function saveLastReadPage(docId, pageId) {
+  if (!docId || !pageId) return;
+  if (lastPages[docId] === pageId) return;
+  lastPages[docId] = pageId;
+  clearTimeout(_lastPageSaveTimer);
+  _lastPageSaveTimer = setTimeout(() => {
+    putMeta('lastPages', lastPages).catch(() => {});
+  }, 450);
+}
+
+function getActivePageObj() {
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return null;
+  return doc.pages.find((p) => p.id === activePageId) || doc.pages[0];
+}
+
+async function togglePageStar(pageId) {
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  const pg = doc.pages.find((p) => p.id === pageId);
+  if (!pg) return;
+  pg.starred = !pg.starred;
+  pg.updatedAt = Date.now();
+  await putPageMeta(doc.id, pg).catch(() => {});
+  pushPageMeta(doc.id, pg);
+  showToast(pg.starred ? 'Starred for revision' : 'Star removed', 'success');
+  if (window.innerWidth <= 900) {
+    showMobilePageChip(_gpdfActivePageNum, doc.pages.length);
+    if (mobileStarredOnly && !pg.starred) renderMobilePdfViewer(doc);
+    refreshPageNavSheet();
+  } else {
+    renderSidebar();
+  }
+}
+
+async function setPageTag(pageId, tag) {
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  const pg = doc.pages.find((p) => p.id === pageId);
+  if (!pg) return;
+  pg.tag = pg.tag === tag ? '' : tag;
+  pg.updatedAt = Date.now();
+  await putPageMeta(doc.id, pg).catch(() => {});
+  pushPageMeta(doc.id, pg);
+  showToast(pg.tag ? `Tagged: ${pg.tag}` : 'Tag cleared', 'success');
+  if (window.innerWidth <= 900) refreshPageNavSheet();
+  else renderSidebar();
+}
+
+async function rotatePage90(pageId) {
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  const pg = doc.pages.find((p) => p.id === pageId);
+  if (!pg || pg.blankImage) return showToast('Blank page cannot be rotated', 'error');
+  if (!pg.baseDataUrl) {
+    const localIm = await getPageImage(doc.id, pg.id).catch(() => null);
+    if (localIm && localIm.baseDataUrl) pg.baseDataUrl = localIm.baseDataUrl;
+  }
+  if (!pg.baseDataUrl) return showToast('Image not loaded yet', 'error');
+
+  const im = await loadImageElement(pg.baseDataUrl);
+  if (!im) return showToast('Rotate failed', 'error');
+
+  const cv = document.createElement('canvas');
+  cv.width = im.naturalHeight || pg.height || 1131;
+  cv.height = im.naturalWidth || pg.width || 800;
+  const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.translate(cv.width / 2, cv.height / 2);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(im, -im.naturalWidth / 2, -im.naturalHeight / 2);
+  const rotatedUrl = cv.toDataURL('image/jpeg', 0.88);
+
+  pg.baseDataUrl = rotatedUrl;
+  pg.width = cv.width;
+  pg.height = cv.height;
+  pg.pageElement = null;
+  pg.updatedAt = Date.now();
+  await putPageImage(doc.id, pg.id, rotatedUrl, pg.width, pg.height).catch(() => {});
+  await putPageMeta(doc.id, pg).catch(() => {});
+  pushPageImage(doc.id, pg.id, rotatedUrl, pg.width, pg.height);
+  pushPageMeta(doc.id, pg);
+  saveDocMeta(doc);
+
+  const keepId = pg.id;
+  renderDocument();
+  if (window.innerWidth <= 900) {
+    requestAnimationFrame(() => {
+      document.querySelector(`.gpdfPage[data-page-id="${keepId}"]`)?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    });
+    refreshPageNavSheet();
+  }
+  showToast('Rotated 90°', 'success');
+}
+
+function toggleNightInvert() {
+  nightInvert = !nightInvert;
+  putMeta('nightInvert', nightInvert).catch(() => {});
+  const feed = document.querySelector('.gpdfFeed');
+  if (feed) feed.classList.toggle('night-invert', nightInvert);
+  refreshPageNavSheet();
+  showToast(nightInvert ? 'Night comfort ON' : 'Night comfort OFF', 'success');
+}
+
+async function downloadSinglePageImage(pg) {
+  if (!pg || pg.blankImage) return showToast('Page is blank', 'error');
+  let url = pg.baseDataUrl;
+  if (!url) {
+    const doc = getCurrentDoc();
+    if (doc) {
+      const localIm = await getPageImage(doc.id, pg.id).catch(() => null);
+      if (localIm && localIm.baseDataUrl) url = localIm.baseDataUrl;
+    }
+  }
+  if (!url) return showToast('Image not available', 'error');
+  const a = document.createElement('a');
+  const doc = getCurrentDoc();
+  const idx = doc ? doc.pages.findIndex((p) => p.id === pg.id) + 1 : 1;
+  a.href = url;
+  a.download = `${(doc?.name || 'page').replace(/[^\w\s-]/g, '')}-p${idx}.jpg`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  showToast(`Saved page ${idx}`, 'success');
+}
+
+function jumpToPageIndex(idx) {
+  const doc = getCurrentDoc();
+  if (!doc || !doc.pages[idx]) return;
+  const target = doc.pages[idx];
+  activePageId = target.id;
+  saveLastReadPage(doc.id, target.id);
+  if (mobileStarredOnly && !target.starred) {
+    mobileStarredOnly = false;
+    renderMobilePdfViewer(doc);
+  }
+  requestAnimationFrame(() => {
+    const el = document.querySelector(`.gpdfPage[data-page-id="${target.id}"]`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showMobilePageChip(idx + 1, doc.pages.length);
+  });
+  closePageNavSheet();
+}
+
+function refreshPageNavSheet() {
+  const sheet = $('gpdfNavSheet');
+  if (!sheet || !sheet.classList.contains('open')) return;
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return closePageNavSheet();
+
+  const pg = getActivePageObj();
+  const curIdx = doc.pages.findIndex((p) => p.id === pg.id);
+  const starredTotal = doc.pages.filter((p) => p.starred).length;
+
+  $('navSheetPageLabel').textContent = `Page ${curIdx + 1} of ${doc.pages.length}`;
+  $('navSheetStarCount').textContent = `${starredTotal} starred${pg.tag ? ' · ' + pg.tag : ''}`;
+  $('navJumpInput').max = String(doc.pages.length);
+  $('navJumpInput').value = '';
+
+  const starBtn = $('navStarBtn');
+  starBtn.innerHTML = `${icon(pg.starred ? 'starFilled' : 'star', 'ic-sm')}<span>${pg.starred ? 'Starred' : 'Star'}</span>`;
+  starBtn.classList.toggle('starred', !!pg.starred);
+
+  $('navRotateBtn').innerHTML = `${icon('rotateCw', 'ic-sm')}<span>Rotate</span>`;
+  const nightBtn = $('navNightBtn');
+  nightBtn.innerHTML = `${icon('contrast', 'ic-sm')}<span>Night</span>`;
+  nightBtn.classList.toggle('active', nightInvert);
+
+  $('navSaveImgBtn').innerHTML = `${icon('download', 'ic-sm')}<span>Save</span>`;
+  $('navDeleteBtn').innerHTML = `${icon('trash', 'ic-sm')}<span>Delete</span>`;
+
+  $$('#navTagRow .sheetTagBtn').forEach((btn) => {
+    btn.classList.toggle('active', (pg.tag || '') === (btn.dataset.tag || ''));
+  });
+
+  const filtBtn = $('navFilterToggle');
+  filtBtn.textContent = mobileStarredOnly ? `★ Starred (${starredTotal})` : `All Pages (${doc.pages.length})`;
+  filtBtn.classList.toggle('active', mobileStarredOnly);
+
+  const grid = $('navJumpGrid');
+  grid.innerHTML = '';
+  const list = mobileStarredOnly
+    ? doc.pages.map((p, i) => ({ p, i })).filter((x) => x.p.starred)
+    : doc.pages.map((p, i) => ({ p, i }));
+  if (list.length === 0) {
+    grid.innerHTML = '<span class="sheetSub" style="grid-column:1/-1;padding:12px 0;text-align:center;">No starred screenshots yet</span>';
+    return;
+  }
+  list.forEach(({ p, i }) => {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'sheetJumpTile' + (p.id === pg.id ? ' current' : '') + (p.starred ? ' is-starred' : '');
+    tile.textContent = String(i + 1);
+    tile.onclick = () => jumpToPageIndex(i);
+    grid.appendChild(tile);
+  });
+}
+
+function openPageNavSheet() {
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return;
+  const sheet = $('gpdfNavSheet');
+  sheet.classList.add('open');
+  sheet.setAttribute('aria-hidden', 'false');
+  refreshPageNavSheet();
+}
+
+function closePageNavSheet() {
+  const sheet = $('gpdfNavSheet');
+  if (!sheet) return;
+  sheet.classList.remove('open');
+  sheet.setAttribute('aria-hidden', 'true');
 }
 
 function setMobilePageImage(pageId, dataUrl) {
@@ -1359,12 +1603,34 @@ function renderMobilePdfViewer(doc) {
     return;
   }
 
+  const visiblePages = mobileStarredOnly
+    ? doc.pages.map((pg, idx) => ({ pg, idx })).filter((x) => x.pg.starred)
+    : doc.pages.map((pg, idx) => ({ pg, idx }));
+
+  if (mobileStarredOnly && visiblePages.length === 0) {
+    scroll.innerHTML = `
+      <div class="noPages">
+        <div class="emptyIconWrap">${icon('star', 'ic-xl')}</div>
+        <h3>No starred screenshots</h3>
+        <p>Tap the page counter and hit Star on important PYQs or formulas to collect them here.</p>
+        <div class="emptyActions">
+          <button class="btn-primary" id="showAllPagesBtn" type="button">Show All Pages</button>
+        </div>
+      </div>
+    `;
+    $('showAllPagesBtn').onclick = () => {
+      mobileStarredOnly = false;
+      renderMobilePdfViewer(doc);
+    };
+    return;
+  }
+
   const isMargins = mobileFitMode === 'margins';
   const zoomWrap = document.createElement('div');
   zoomWrap.className = 'gpdfZoomWrap';
 
   const feed = document.createElement('div');
-  feed.className = 'gpdfFeed';
+  feed.className = 'gpdfFeed' + (nightInvert ? ' night-invert' : '');
 
   const total = doc.pages.length;
 
@@ -1387,7 +1653,7 @@ function renderMobilePdfViewer(doc) {
     { root: scroll, rootMargin: '1200px 0px', threshold: 0.01 }
   );
 
-  doc.pages.forEach((pg, idx) => {
+  visiblePages.forEach(({ pg, idx }, visPos) => {
     const { CW, CH, pe } = getCanonicalPageLayout(pg);
     const viewW = Math.max(1, isMargins ? CW : (pe.x2 - pe.x1));
     const viewH = Math.max(1, isMargins ? CH : (pe.y2 - pe.y1));
@@ -1415,7 +1681,7 @@ function renderMobilePdfViewer(doc) {
       img.className = 'gpdfBaseImg';
       img.alt = `Page ${idx + 1}`;
       img.decoding = 'async';
-      img.loading = idx < 3 ? 'eager' : 'lazy';
+      img.loading = visPos < 3 ? 'eager' : 'lazy';
       img.draggable = false;
       if (isMargins) {
         img.style.left = `${(pe.x1 / CW) * 100}%`;
@@ -1445,7 +1711,7 @@ function renderMobilePdfViewer(doc) {
     _gpdfCanvases.set(pg.id, { sheet, img, annotCanvas, annotPainted: false });
 
     if (annotCanvas) {
-      if (idx < 2) {
+      if (visPos < 2) {
         _gpdfCanvases.get(pg.id).annotPainted = true;
         paintMobileAnnotCanvas(pg, annotCanvas);
       } else {
@@ -1558,6 +1824,7 @@ function renderMobilePdfViewer(doc) {
         if (el) {
           activePageNum = Number(el.dataset.pageIndex) || 1;
           activePageId = bestPid;
+          saveLastReadPage(doc.id, bestPid);
         }
       }
     },
@@ -1574,7 +1841,26 @@ function renderMobilePdfViewer(doc) {
     });
   };
   scroll.addEventListener('scroll', _gpdfScrollHandler, { passive: true });
-  showMobilePageChip(1, total);
+
+  // Resume right at last-read page when reopening a doc!
+  if (_restoreLastPageForDoc === doc.id && lastPages[doc.id]) {
+    const resumeId = lastPages[doc.id];
+    _restoreLastPageForDoc = null;
+    const resumeEl = _gpdfCanvases.get(resumeId)?.sheet;
+    if (resumeEl) {
+      activePageNum = Number(resumeEl.dataset.pageIndex) || 1;
+      activePageId = resumeId;
+      requestAnimationFrame(() => {
+        resumeEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+        showMobilePageChip(activePageNum, total);
+      });
+      return;
+    }
+  }
+  const initialNum = visiblePages[0] ? visiblePages[0].idx + 1 : 1;
+  activePageNum = initialNum;
+  if (visiblePages[0]) activePageId = visiblePages[0].pg.id;
+  showMobilePageChip(initialNum, total);
 }
 
 function renderDocument() {
@@ -1769,11 +2055,27 @@ function renderSidebar() {
   sb.appendChild(selBar);
   updateSelBar();
 
+  const starredCount = doc.pages.filter((p) => p.starred).length;
+  const filterBar = document.createElement('div');
+  filterBar.className = 'sbFilterBar';
+  filterBar.innerHTML = `
+    <button class="sbFilterBtn${!sidebarStarredOnly ? ' active' : ''}" data-sf="all" type="button">All (${doc.pages.length})</button>
+    <button class="sbFilterBtn${sidebarStarredOnly ? ' active' : ''}" data-sf="starred" type="button">★ ${starredCount}</button>
+  `;
+  filterBar.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => {
+      sidebarStarredOnly = b.dataset.sf === 'starred';
+      renderSidebar();
+    };
+  });
+  sb.appendChild(filterBar);
+
   const list = document.createElement('div');
   list.className = 'sbThumbList';
   sb.appendChild(list);
 
   doc.pages.forEach((pg, idx) => {
+    if (sidebarStarredOnly && !pg.starred) return;
     const thumb = document.createElement('div');
     thumb.className = 'pgThumb';
     thumb.dataset.pageId = pg.id;
@@ -1801,13 +2103,45 @@ function renderSidebar() {
     }
     thumb.appendChild(frame);
 
+    const metaRow = document.createElement('div');
+    metaRow.className = 'thumbMetaRow';
     const num = document.createElement('div');
     num.className = 'thumbNum';
     num.textContent = String(idx + 1);
-    thumb.appendChild(num);
+    metaRow.appendChild(num);
+    if (pg.starred) {
+      const st = document.createElement('span');
+      st.className = 'thumbStarDot';
+      st.textContent = '★';
+      metaRow.appendChild(st);
+    }
+    if (pg.tag) {
+      const tg = document.createElement('span');
+      tg.className = 'thumbTagBadge';
+      tg.textContent = pg.tag;
+      metaRow.appendChild(tg);
+    }
+    thumb.appendChild(metaRow);
 
     const actions = document.createElement('div');
     actions.className = 'thumbActions';
+    const starBtn = document.createElement('button');
+    starBtn.type = 'button';
+    if (pg.starred) starBtn.classList.add('starred');
+    starBtn.innerHTML = icon(pg.starred ? 'starFilled' : 'star', 'ic-sm');
+    starBtn.title = pg.starred ? 'Remove star' : 'Star for revision';
+    starBtn.onclick = (e) => {
+      e.stopPropagation();
+      togglePageStar(pg.id);
+    };
+    const rotBtn = document.createElement('button');
+    rotBtn.type = 'button';
+    rotBtn.innerHTML = icon('rotateCw', 'ic-sm');
+    rotBtn.title = 'Rotate 90°';
+    rotBtn.onclick = (e) => {
+      e.stopPropagation();
+      rotatePage90(pg.id);
+    };
     const hideBtn = document.createElement('button');
     hideBtn.type = 'button';
     hideBtn.innerHTML = pg.annotationsHidden ? icon('eyeOff', 'ic-sm') : icon('eye', 'ic-sm');
@@ -1826,7 +2160,7 @@ function renderSidebar() {
       if (selectedPages.has(pg.id) && selectedPages.size > 1) deleteSelectedPages();
       else deleteSinglePage(pg.id);
     };
-    actions.append(hideBtn, delBtn);
+    actions.append(starBtn, rotBtn, hideBtn, delBtn);
     thumb.appendChild(actions);
 
     thumb.addEventListener('click', (e) => {
@@ -1838,7 +2172,7 @@ function renderSidebar() {
       handleThumbClick(pg.id, idx, e);
     });
     thumb.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button, input')) return;
+      if (sidebarStarredOnly || e.button !== 0 || e.target.closest('button, input')) return;
       startThumbDrag(thumb, e, doc, idx);
     });
     list.appendChild(thumb);
@@ -2673,21 +3007,47 @@ function importBackup() {
     try {
       const data = JSON.parse(await f.text());
       if (!data || !Array.isArray(data.documents)) throw new Error('Invalid backup file');
-      const ok = await confirmModal({
-        title: 'Import Backup?',
-        message: `Replace your current workspace with ${data.documents.length} document(s) from this backup?`,
-        confirmText: 'Import Backup',
+      const modeChoice = await choiceModal({
+        title: 'Import Backup',
+        message: `Found ${data.documents.length} document(s). Merge keeps your existing screenshots safely; Replace overwrites everything.`,
+        choices: [
+          { label: 'Cancel', value: null },
+          { label: 'Replace All', value: 'replace', variant: 'danger' },
+          { label: 'Merge (Keep Existing)', value: 'merge', variant: 'primary' },
+        ],
       });
-      if (!ok) return;
-      app.folders = data.folders || [];
-      app.documents = data.documents || [];
-      app.theme = data.theme || 'dark';
-      if (data.toolState) Object.assign(toolState, data.toolState);
+      if (!modeChoice) return;
+      if (modeChoice === 'replace') {
+        app.folders = data.folders || [];
+        app.documents = data.documents || [];
+        app.theme = data.theme || app.theme;
+        if (data.toolState) Object.assign(toolState, data.toolState);
+      } else {
+        const folderIds = new Set(app.folders.map((x) => x.id));
+        for (const fol of data.folders || []) {
+          if (fol && fol.id && !folderIds.has(fol.id)) {
+            app.folders.push(fol);
+            folderIds.add(fol.id);
+          }
+        }
+        const docIds = new Set(app.documents.map((x) => x.id));
+        for (const doc of data.documents || []) {
+          if (!doc || !doc.id) continue;
+          if (!docIds.has(doc.id)) {
+            app.documents.unshift(doc);
+            docIds.add(doc.id);
+          } else {
+            // Avoid overwriting existing doc with same ID: save as fresh copy
+            const copy = { ...doc, id: uid(), name: `${doc.name} (Imported)`, updatedAt: Date.now() };
+            app.documents.unshift(copy);
+          }
+        }
+      }
       await saveFullSnapshotLocal({ theme: app.theme, folders: app.folders, documents: app.documents, toolState });
       updateThemeUI();
       syncToolControlsUI();
       goHome();
-      showToast('Backup imported', 'success');
+      showToast(modeChoice === 'merge' ? 'Merged backup safely' : 'Backup replaced workspace', 'success');
     } catch (e) {
       showToast('Import failed: ' + e.message, 'error');
     }
@@ -2879,13 +3239,66 @@ function bindUI() {
   $('btnRedo').onclick = redoActive;
   $('btnClearPage').onclick = clearActive;
 
-  // Clipboard paste
+  // Mobile Page Navigator bottom sheet bindings
+  $('gpdfPageChip').onclick = openPageNavSheet;
+  $('navSheetClose').innerHTML = icon('close');
+  $('navSheetClose').onclick = closePageNavSheet;
+  $('gpdfNavSheet').onclick = (e) => {
+    if (e.target === $('gpdfNavSheet')) closePageNavSheet();
+  };
+  const doNavJump = () => {
+    const doc = getCurrentDoc();
+    if (!doc) return;
+    const n = parseInt($('navJumpInput').value, 10);
+    if (!Number.isFinite(n) || n < 1 || n > doc.pages.length) {
+      return showToast(`Enter page 1–${doc.pages.length}`, 'error');
+    }
+    jumpToPageIndex(n - 1);
+  };
+  $('navJumpBtn').onclick = doNavJump;
+  $('navJumpInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') doNavJump();
+  });
+  $('navStarBtn').onclick = () => {
+    const pg = getActivePageObj();
+    if (pg) togglePageStar(pg.id);
+  };
+  $('navRotateBtn').onclick = () => {
+    const pg = getActivePageObj();
+    if (pg) rotatePage90(pg.id);
+  };
+  $('navNightBtn').onclick = toggleNightInvert;
+  $('navSaveImgBtn').onclick = () => {
+    const pg = getActivePageObj();
+    if (pg) downloadSinglePageImage(pg);
+  };
+  $('navDeleteBtn').onclick = async () => {
+    const pg = getActivePageObj();
+    if (!pg) return;
+    closePageNavSheet();
+    await deleteSinglePage(pg.id);
+  };
+  $$('#navTagRow .sheetTagBtn').forEach((btn) => {
+    btn.onclick = () => {
+      const pg = getActivePageObj();
+      if (pg) setPageTag(pg.id, btn.dataset.tag || '');
+    };
+  });
+  $('navFilterToggle').onclick = () => {
+    const doc = getCurrentDoc();
+    if (!doc) return;
+    mobileStarredOnly = !mobileStarredOnly;
+    renderMobilePdfViewer(doc);
+    refreshPageNavSheet();
+  };
+
+  // Clipboard paste (works inside doc AND on Home/Folder to capture JEE screenshots in 1 Ctrl+V!)
   document.addEventListener('paste', async (e) => {
-    if (!$('screenDoc').classList.contains('active')) return;
     const ae = document.activeElement;
     if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
-    if (mode === 'view') return;
-    if (pageImageClipboard || annotationClipboard.length > 0) {
+    const inDoc = $('screenDoc').classList.contains('active');
+    if (inDoc && mode === 'view') return;
+    if (inDoc && (pageImageClipboard || annotationClipboard.length > 0)) {
       e.preventDefault();
       pasteClipboard();
       return;
@@ -2903,7 +3316,47 @@ function bindUI() {
     if (file) {
       e.preventDefault();
       try {
-        await handleSystemImagePaste(await blobToDataURL(file));
+        const dataUrl = await blobToDataURL(file);
+        if (inDoc) {
+          await handleSystemImagePaste(dataUrl);
+        } else {
+          const { dataUrl: compressed, width, height } = await compressImageDataUrl(dataUrl);
+          const now = Date.now();
+          const label = 'Screenshot ' + new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const doc = {
+            id: uid(),
+            name: label,
+            folderId: $('screenFolder').classList.contains('active') ? currentFolderId : null,
+            createdAt: now,
+            updatedAt: now,
+            pages: [],
+            pageOrder: [],
+            zoom: 1,
+            zoomLocked: false,
+          };
+          const pg = {
+            id: uid(),
+            baseDataUrl: compressed,
+            width,
+            height,
+            elements: [],
+            pageElement: null,
+            blankImage: false,
+            annotationsHidden: false,
+            starred: false,
+            tag: '',
+            updatedAt: now,
+          };
+          doc.pages.push(pg);
+          app.documents.unshift(doc);
+          await putPageMeta(doc.id, pg);
+          await putPageImage(doc.id, pg.id, compressed, width, height);
+          pushPageMeta(doc.id, pg);
+          pushPageImage(doc.id, pg.id, compressed, width, height);
+          saveDocMeta(doc);
+          openDocument(doc.id);
+          showToast('Screenshot saved as new doc', 'success');
+        }
       } catch (_) {
         showToast('Paste failed', 'error');
       }
@@ -3085,6 +3538,13 @@ function bindUI() {
   app.folders = local.folders || [];
   app.documents = (local.documents || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (local.toolState) Object.assign(toolState, local.toolState);
+
+  const [savedNight, savedLastPages] = await Promise.all([
+    getMeta('nightInvert').catch(() => false),
+    getMeta('lastPages').catch(() => ({})),
+  ]);
+  nightInvert = !!savedNight;
+  lastPages = savedLastPages && typeof savedLastPages === 'object' ? savedLastPages : {};
 
   const urlRoom = new URLSearchParams(window.location.search).get('room');
   app.room = urlRoom || local.room || 'public';

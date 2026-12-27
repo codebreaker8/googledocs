@@ -188,6 +188,8 @@ export async function loadAllLocal() {
           height: pm.height || (im && im.height) || 1131,
           blankImage: !!pm.blankImage,
           annotationsHidden: !!pm.annotationsHidden,
+          starred: !!pm.starred,
+          tag: pm.tag || '',
           pageElement: pm.pageElement || null,
           updatedAt: pm.updatedAt || 0,
           elements: elMap.get(k) || [],
@@ -252,6 +254,8 @@ export async function saveFullSnapshotLocal(data) {
         height: p.height || 1131,
         blankImage: !!p.blankImage,
         annotationsHidden: !!p.annotationsHidden,
+        starred: !!p.starred,
+        tag: p.tag || '',
         pageElement: p.pageElement || null,
         updatedAt: p.updatedAt || Date.now(),
       });
