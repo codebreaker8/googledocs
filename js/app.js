@@ -43,6 +43,10 @@ import {
   drawElement,
   getBounds,
   make1x1White,
+  PAD_TOP,
+  PAD_BOTTOM,
+  PAD_LEFT,
+  PAD_RIGHT_MIN,
 } from './canvas-engine.js';
 
 if (window.pdfjsLib) {
@@ -83,8 +87,14 @@ let homeSearch = '';
 let _mobileGesture = null;
 let _spacePrevTool = null;
 let _saveStatusTimer = null;
-let mobileFitMode = 'pdf'; // 'pdf' (clean full-width reading) | 'margins' (JEE side-margin space)
+let mobileFitMode = 'pdf'; // 'pdf' (clean Google PDF view) | 'margins' (JEE side-margin notes)
 let _resizeFitRAF = null;
+let _gpdfObserver = null;
+let _gpdfChipTimer = null;
+let _gpdfZoom = 1;
+let _gpdfCanvases = new Map();
+let _gpdfScrollHandler = null;
+let _renderedAsMobile = null;
 
 const toolState = {
   tool: 'select',
@@ -507,6 +517,8 @@ function mergeRemoteDocElements(docId, elsMap) {
     putPageElements(docId, pageId, items, pg.updatedAt).catch(() => {});
     const inst = pageInstances[pageId];
     if (inst) inst.applyRemoteElements(items);
+    const mobileRec = _gpdfCanvases.get(pageId);
+    if (mobileRec) paintMobilePdfPage(pg, mobileRec.canvas);
   }
 }
 
@@ -638,22 +650,22 @@ function updateFitModeUI() {
   const btn = $('btnFitMode');
   if (!btn) return;
   if (mobileFitMode === 'pdf') {
-    btn.textContent = 'PDF';
-    btn.classList.add('active-fit');
-    btn.title = 'Showing full-width PDF. Tap to view JEE margin space.';
-  } else {
     btn.textContent = 'Margins';
     btn.classList.remove('active-fit');
-    btn.title = 'Showing full canvas with JEE margins. Tap to fit PDF width.';
+    btn.title = 'Tap to show JEE side-margin notes';
+  } else {
+    btn.textContent = 'PDF';
+    btn.classList.add('active-fit');
+    btn.title = 'Tap to return to clean Google PDF view';
   }
 }
 
 function toggleMobileFitMode() {
   mobileFitMode = mobileFitMode === 'pdf' ? 'margins' : 'pdf';
+  _gpdfZoom = 1;
   updateFitModeUI();
-  updateCursor();
-  applyZoom(true);
-  showToast(mobileFitMode === 'pdf' ? 'PDF fit view' : 'Full margin view', 'success');
+  renderDocument();
+  showToast(mobileFitMode === 'pdf' ? 'PDF view' : 'Margins view', 'success');
 }
 
 function updateLaserBar() {
@@ -760,6 +772,16 @@ function updateZoomLockUI() {
 function applyZoom(skipSave = false) {
   const d = getCurrentDoc();
   if (!d) return;
+  if (window.innerWidth <= 900) {
+    // Mobile uses native Google PDF viewer feed; re-render cleanly only on orientation/width change
+    if (d.pages.length > 0 && _gpdfCanvases.size > 0) {
+      d.pages.forEach((pg) => {
+        const rec = _gpdfCanvases.get(pg.id);
+        if (rec) paintMobilePdfPage(pg, rec.canvas);
+      });
+    }
+    return;
+  }
   const z = d.zoom || 1;
   $$('.pageViewport').forEach((vp) => {
     const pid = vp.dataset.pageId;
@@ -798,8 +820,26 @@ function openFolder(id) {
   goScreen('screenFolder');
 }
 
+function destroyMobilePdfViewer() {
+  if (_gpdfObserver) {
+    _gpdfObserver.disconnect();
+    _gpdfObserver = null;
+  }
+  clearTimeout(_gpdfChipTimer);
+  _gpdfCanvases.clear();
+  _gpdfZoom = 1;
+  const chip = $('gpdfPageChip');
+  if (chip) chip.classList.remove('visible');
+  if (_gpdfScrollHandler) {
+    const sc = $('docScroll');
+    if (sc) sc.removeEventListener('scroll', _gpdfScrollHandler);
+    _gpdfScrollHandler = null;
+  }
+}
+
 function closeDoc() {
   if (mode !== 'edit') exitSinglePage();
+  destroyMobilePdfViewer();
   Object.values(pageInstances).forEach((inst) => inst.destroy());
   pageInstances = {};
   activePageId = null;
@@ -1165,12 +1205,245 @@ async function openDocument(id) {
 
 // ---------- Document Rendering ----------
 
+function getCanonicalPageLayout(pg) {
+  const maxPageW = Math.min(720, Math.max(300, 1024 - 260));
+  const maxPageH = 960;
+  let PW = Math.min(maxPageW, (pg.width || 800) / 1.8);
+  let PH = PW * ((pg.height || 1131) / (pg.width || 800));
+  if (PH > maxPageH) {
+    PH = maxPageH;
+    PW = PH * ((pg.width || 800) / (pg.height || 1131));
+  }
+  const PAD = {
+    top: PAD_TOP,
+    right: Math.max(Math.round(PW * 0.45), PAD_RIGHT_MIN),
+    bottom: PAD_BOTTOM,
+    left: PAD_LEFT,
+  };
+  const CW = Math.round(PAD.left + PW + PAD.right);
+  const CH = Math.round(PAD.top + PH + PAD.bottom);
+  const pe = pg.pageElement
+    ? pg.pageElement
+    : { type: 'page', x1: PAD.left, y1: PAD.top, x2: PAD.left + PW, y2: PAD.top + PH };
+  return { PW, PH, PAD, CW, CH, pe };
+}
+
+function showMobilePageChip(pageNum, total) {
+  const chip = $('gpdfPageChip');
+  if (!chip || total <= 0) return;
+  chip.textContent = `${pageNum} / ${total}`;
+  chip.classList.add('visible');
+  clearTimeout(_gpdfChipTimer);
+  _gpdfChipTimer = setTimeout(() => {
+    chip.classList.remove('visible');
+  }, 1600);
+}
+
+function paintMobilePdfPage(pg, canvas) {
+  const token = (canvas._paintToken || 0) + 1;
+  canvas._paintToken = token;
+
+  const { CW, CH, pe } = getCanonicalPageLayout(pg);
+  const isPdfOnly = mobileFitMode === 'pdf';
+  const srcX = isPdfOnly ? pe.x1 : 0;
+  const srcY = isPdfOnly ? pe.y1 : 0;
+  const srcW = Math.max(1, isPdfOnly ? (pe.x2 - pe.x1) : CW);
+  const srcH = Math.max(1, isPdfOnly ? (pe.y2 - pe.y1) : CH);
+
+  const cssW = Math.max(240, window.innerWidth);
+  const DPR = Math.min(window.devicePixelRatio || 2, 3);
+  const targetScale = cssW / srcW;
+  const cssH = Math.round(srcH * targetScale);
+
+  canvas.width = Math.round(cssW * DPR);
+  canvas.height = Math.round(cssH * DPR);
+  canvas.style.width = '100%';
+  canvas.style.height = 'auto';
+
+  const ctx = canvas.getContext('2d');
+  const renderAll = (pageImg) => {
+    if (canvas._paintToken !== token) return;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.fillStyle = isPdfOnly ? '#ffffff' : (app.theme === 'dark' ? '#161b22' : '#f1f5f9');
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    ctx.save();
+    ctx.scale(targetScale, targetScale);
+    ctx.translate(-srcX, -srcY);
+
+    // Draw crisp white page sheet
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(pe.x1, pe.y1, pe.x2 - pe.x1, pe.y2 - pe.y1);
+
+    if (!pg.blankImage && pageImg && pageImg.complete && pageImg.naturalWidth > 0) {
+      ctx.drawImage(pageImg, pe.x1, pe.y1, pe.x2 - pe.x1, pe.y2 - pe.y1);
+    }
+
+    // Draw annotations in exact canonical coordinate alignment
+    if (!pg.annotationsHidden && Array.isArray(pg.elements)) {
+      for (let i = 0; i < pg.elements.length; i++) {
+        const el = pg.elements[i];
+        if (el.type === 'image' && el.src && (!el._img || !el._img.complete)) {
+          if (!el._img) {
+            const im = new Image();
+            im.onload = () => {
+              if (canvas.isConnected) paintMobilePdfPage(pg, canvas);
+            };
+            im.src = el.src;
+            el._img = im;
+          }
+        }
+        try { drawElement(ctx, el); } catch (_) {}
+      }
+    }
+    ctx.restore();
+  };
+
+  if (pg.blankImage || !pg.baseDataUrl) {
+    renderAll(null);
+    return;
+  }
+
+  const im = new Image();
+  im.src = pg.baseDataUrl;
+  if (im.complete && im.naturalWidth > 0) {
+    renderAll(im);
+  } else {
+    renderAll(null);
+    im.onload = () => renderAll(im);
+  }
+}
+
+function renderMobilePdfViewer(doc) {
+  destroyMobilePdfViewer();
+  const scroll = $('docScroll');
+  scroll.innerHTML = '';
+
+  if (doc.pages.length === 0) {
+    scroll.innerHTML = `
+      <div class="noPages">
+        <div class="emptyIconWrap">${icon('upload', 'ic-xl')}</div>
+        <h3>Add a PDF or image</h3>
+        <p>Uploaded images and PDF pages appear here in full-width Google PDF view.</p>
+        <div class="emptyActions">
+          <button class="btn-primary" id="noPagesUpload" type="button">${icon('upload', 'ic-sm')}<span>Upload Image / PDF</span></button>
+        </div>
+      </div>
+    `;
+    $('noPagesUpload').onclick = () => triggerUpload();
+    return;
+  }
+
+  const zoomWrap = document.createElement('div');
+  zoomWrap.className = 'gpdfZoomWrap';
+
+  const feed = document.createElement('div');
+  feed.className = 'gpdfFeed';
+
+  const total = doc.pages.length;
+
+  doc.pages.forEach((pg, idx) => {
+    const sheet = document.createElement('div');
+    sheet.className = 'gpdfPage';
+    sheet.dataset.pageId = pg.id;
+    sheet.dataset.pageIndex = String(idx + 1);
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'gpdfCanvas';
+    sheet.appendChild(canvas);
+    feed.appendChild(sheet);
+
+    _gpdfCanvases.set(pg.id, { sheet, canvas });
+    paintMobilePdfPage(pg, canvas);
+
+    // Lazy-hydrate page image from local IDB or Firebase if missing
+    if (!pg.blankImage && !pg.baseDataUrl) {
+      getPageImage(doc.id, pg.id).then((localIm) => {
+        if (localIm && localIm.baseDataUrl) {
+          pg.baseDataUrl = localIm.baseDataUrl;
+          paintMobilePdfPage(pg, canvas);
+        } else {
+          fetchPageImageRemote(doc.id, pg.id).then((remoteIm) => {
+            if (remoteIm && remoteIm.baseDataUrl) {
+              pg.baseDataUrl = remoteIm.baseDataUrl;
+              putPageImage(doc.id, pg.id, remoteIm.baseDataUrl, pg.width, pg.height).catch(() => {});
+              paintMobilePdfPage(pg, canvas);
+            }
+          });
+        }
+      });
+    }
+  });
+
+  // Double-tap anywhere to toggle crisp 1x <-> 2x zoom right at tap spot (like Google PDF Viewer)
+  let lastTap = 0;
+  feed.addEventListener('touchend', (e) => {
+    if (e.touches.length > 0) return;
+    const now = Date.now();
+    const dt = now - lastTap;
+    lastTap = now;
+    if (dt > 0 && dt < 280) {
+      const touch = e.changedTouches[0];
+      const nextZoom = _gpdfZoom > 1.2 ? 1 : 2;
+      _gpdfZoom = nextZoom;
+      if (nextZoom === 1) {
+        zoomWrap.style.width = '100%';
+        scroll.scrollTo({ left: 0, behavior: 'smooth' });
+      } else {
+        const rect = scroll.getBoundingClientRect();
+        const tapX = touch.clientX - rect.left + scroll.scrollLeft;
+        zoomWrap.style.width = `${nextZoom * 100}%`;
+        requestAnimationFrame(() => {
+          scroll.scrollLeft = Math.max(0, tapX * nextZoom - rect.width / 2);
+        });
+      }
+      showMobilePageChip(Number(activePageNum) || 1, total);
+    }
+  }, { passive: true });
+
+  zoomWrap.appendChild(feed);
+  scroll.appendChild(zoomWrap);
+
+  // Track active page automatically as user scrolls
+  let activePageNum = 1;
+  _gpdfObserver = new IntersectionObserver(
+    (entries) => {
+      let best = null;
+      for (const entry of entries) {
+        if (entry.isIntersecting && (!best || entry.intersectionRatio > best.intersectionRatio)) {
+          best = entry;
+        }
+      }
+      if (best) {
+        activePageNum = Number(best.target.dataset.pageIndex) || 1;
+        activePageId = best.target.dataset.pageId;
+        showMobilePageChip(activePageNum, total);
+      }
+    },
+    { root: null, threshold: [0.25, 0.5, 0.75] }
+  );
+  feed.querySelectorAll('.gpdfPage').forEach((el) => _gpdfObserver.observe(el));
+
+  _gpdfScrollHandler = () => showMobilePageChip(activePageNum, total);
+  scroll.addEventListener('scroll', _gpdfScrollHandler, { passive: true });
+  showMobilePageChip(1, total);
+}
+
 function renderDocument() {
   Object.values(pageInstances).forEach((inst) => inst.destroy());
   pageInstances = {};
+  destroyMobilePdfViewer();
 
   const doc = getCurrentDoc();
   if (!doc) return;
+
+  // Mobile: clean Google Drive / Google PDF Viewer experience (no cluttered toolbar/add UI)
+  _renderedAsMobile = window.innerWidth <= 900;
+  if (_renderedAsMobile) {
+    renderMobilePdfViewer(doc);
+    return;
+  }
+
   const scroll = $('docScroll');
   scroll.innerHTML = '';
 
@@ -1762,6 +2035,13 @@ async function handleUploadFiles(files) {
     saveDocMeta(doc);
     renderDocument();
     showToast(`Added ${count} page${count !== 1 ? 's' : ''}`, 'success');
+    // On mobile Google PDF viewer, scroll straight to the newly uploaded page
+    if (window.innerWidth <= 900 && doc.pages.length > 0) {
+      const targetId = doc.pages[doc.pages.length - count]?.id || doc.pages[doc.pages.length - 1].id;
+      requestAnimationFrame(() => {
+        document.querySelector(`.gpdfPage[data-page-id="${targetId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
   }
 }
 
@@ -2100,6 +2380,17 @@ function prevSinglePage() {
 
 // ---------- Export / Import ----------
 
+async function loadImageElement(src) {
+  if (!src) return null;
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => resolve(null);
+    im.src = src;
+    if (im.complete && im.naturalWidth > 0) resolve(im);
+  });
+}
+
 async function exportPDF() {
   const doc = getCurrentDoc();
   if (!doc || doc.pages.length === 0) return showToast('No pages to export', 'error');
@@ -2112,11 +2403,39 @@ async function exportPDF() {
   for (let i = 0; i < doc.pages.length; i++) {
     const pg = doc.pages[i];
     const inst = pageInstances[pg.id];
-    if (!inst) continue;
-    const pe = inst.pageElement;
+    const pe = inst ? inst.pageElement : getCanonicalPageLayout(pg).pe;
+    const elements = inst ? inst.elements : (Array.isArray(pg.elements) ? pg.elements : []);
+
+    let pageImg = inst ? inst.pageImg : null;
+    if (!pg.blankImage && (!pageImg || !pageImg.complete || pageImg.naturalWidth === 0)) {
+      if (!pg.baseDataUrl) {
+        const localIm = await getPageImage(doc.id, pg.id).catch(() => null);
+        if (localIm && localIm.baseDataUrl) {
+          pg.baseDataUrl = localIm.baseDataUrl;
+        } else {
+          const remoteIm = await fetchPageImageRemote(doc.id, pg.id).catch(() => null);
+          if (remoteIm && remoteIm.baseDataUrl) {
+            pg.baseDataUrl = remoteIm.baseDataUrl;
+            putPageImage(doc.id, pg.id, remoteIm.baseDataUrl, pg.width, pg.height).catch(() => {});
+          }
+        }
+      }
+      if (pg.baseDataUrl) {
+        pageImg = await loadImageElement(pg.baseDataUrl);
+      }
+    }
+
+    if (!pg.annotationsHidden) {
+      for (const el of elements) {
+        if (el.type === 'image' && el.src && (!el._img || !el._img.complete || el._img.naturalWidth === 0)) {
+          el._img = await loadImageElement(el.src);
+        }
+      }
+    }
+
     let minLeft = pe.x1, minTop = pe.y1, maxRight = pe.x2, maxBottom = pe.y2;
     if (!pg.annotationsHidden) {
-      for (const el of inst.elements) {
+      for (const el of elements) {
         const b = getBounds(el);
         if (b.x1 < minLeft) minLeft = b.x1;
         if (b.y1 < minTop) minTop = b.y1;
@@ -2135,13 +2454,13 @@ async function exportPDF() {
     octx.fillRect(0, 0, exportW, exportH);
     octx.fillStyle = '#fff';
     octx.fillRect(pe.x1 - minLeft, pe.y1 - minTop, pe.x2 - pe.x1, pe.y2 - pe.y1);
-    if (!pg.blankImage && inst.pageImg && inst.pageImg.complete && inst.pageImg.naturalWidth > 0) {
-      octx.drawImage(inst.pageImg, pe.x1 - minLeft, pe.y1 - minTop, pe.x2 - pe.x1, pe.y2 - pe.y1);
+    if (!pg.blankImage && pageImg && pageImg.complete && pageImg.naturalWidth > 0) {
+      octx.drawImage(pageImg, pe.x1 - minLeft, pe.y1 - minTop, pe.x2 - pe.x1, pe.y2 - pe.y1);
     }
     if (!pg.annotationsHidden) {
       octx.save();
       octx.translate(-minLeft, -minTop);
-      for (const el of inst.elements) drawElement(octx, el);
+      for (const el of elements) drawElement(octx, el);
       octx.restore();
     }
     const dataUrl = out.toDataURL('image/jpeg', 0.9);
@@ -2346,6 +2665,11 @@ function bindUI() {
     if (_resizeFitRAF) cancelAnimationFrame(_resizeFitRAF);
     _resizeFitRAF = requestAnimationFrame(() => {
       _resizeFitRAF = null;
+      const isMobileNow = window.innerWidth <= 900;
+      if (_renderedAsMobile !== null && isMobileNow !== _renderedAsMobile) {
+        renderDocument();
+        return;
+      }
       applyZoom(true);
     });
   });
