@@ -39,6 +39,7 @@ import {
 import {
   PageInstance,
   buildPageBlock,
+  applyPageViewportFit,
   drawElement,
   getBounds,
   make1x1White,
@@ -82,6 +83,8 @@ let homeSearch = '';
 let _mobileGesture = null;
 let _spacePrevTool = null;
 let _saveStatusTimer = null;
+let mobileFitMode = 'pdf'; // 'pdf' (clean full-width reading) | 'margins' (JEE side-margin space)
+let _resizeFitRAF = null;
 
 const toolState = {
   tool: 'select',
@@ -162,8 +165,9 @@ function renderStaticIcons() {
   $('zoomInBtn').innerHTML = icon('plus', 'ic-sm');
   $('zoomResetBtn').innerHTML = icon('reset', 'ic-sm');
   $('zoomLockBtn').innerHTML = icon('unlock', 'ic-sm');
-  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span>Upload</span>`;
-  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>PDF</span>`;
+  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span class="only-desktop">Upload</span>`;
+  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span class="only-desktop">PDF</span>`;
+  updateFitModeUI();
   $('toolbarToggle').innerHTML = icon('sliders', 'ic-sm');
   $('btnPresent').innerHTML = `${icon('play', 'ic-sm')}<span>Present</span>`;
   $('btnViewMode').innerHTML = `${icon('eye', 'ic-sm')}<span>View</span>`;
@@ -599,7 +603,7 @@ function setActiveTool(n) {
 function returnToDefault() {
   if (toolState.tool === 'select' || toolState.tool === 'pan') return;
   if (toolState.locked) return;
-  setActiveTool('select');
+  setActiveTool(window.innerWidth <= 900 ? 'pan' : 'select');
 }
 
 function updateCursor() {
@@ -619,7 +623,37 @@ function updateCursor() {
       image: 'copy',
       laser: 'crosshair',
     }[toolState.tool] || 'default';
-  $$('.pageCanvas').forEach((c) => (c.style.cursor = cur));
+  // Allow native 1-finger vertical/horizontal scrolling when in Read/Pan mode on touch devices
+  const touchMode =
+    toolState.tool === 'pan' && mode !== 'view'
+      ? (mobileFitMode === 'margins' ? 'pan-x pan-y pinch-zoom' : 'pan-y pinch-zoom')
+      : 'none';
+  $$('.pageCanvas').forEach((c) => {
+    c.style.cursor = cur;
+    c.style.touchAction = touchMode;
+  });
+}
+
+function updateFitModeUI() {
+  const btn = $('btnFitMode');
+  if (!btn) return;
+  if (mobileFitMode === 'pdf') {
+    btn.textContent = 'PDF';
+    btn.classList.add('active-fit');
+    btn.title = 'Showing full-width PDF. Tap to view JEE margin space.';
+  } else {
+    btn.textContent = 'Margins';
+    btn.classList.remove('active-fit');
+    btn.title = 'Showing full canvas with JEE margins. Tap to fit PDF width.';
+  }
+}
+
+function toggleMobileFitMode() {
+  mobileFitMode = mobileFitMode === 'pdf' ? 'margins' : 'pdf';
+  updateFitModeUI();
+  updateCursor();
+  applyZoom(true);
+  showToast(mobileFitMode === 'pdf' ? 'PDF fit view' : 'Full margin view', 'success');
 }
 
 function updateLaserBar() {
@@ -727,7 +761,12 @@ function applyZoom(skipSave = false) {
   const d = getCurrentDoc();
   if (!d) return;
   const z = d.zoom || 1;
-  $$('.pageBlock').forEach((b) => (b.style.zoom = z));
+  $$('.pageViewport').forEach((vp) => {
+    const pid = vp.dataset.pageId;
+    const block = vp.querySelector('.pageBlock');
+    const pg = d.pages.find((p) => p.id === pid);
+    applyPageViewportFit(vp, block, pg, z, mobileFitMode);
+  });
   const zl = $('zoomLevel');
   if (zl) zl.textContent = Math.round(z * 100) + '%';
   if (!skipSave) saveDocMeta(d);
@@ -1099,9 +1138,15 @@ async function openDocument(id) {
   currentDocId = id;
   $('docTitle').textContent = doc.name;
   goScreen('screenDoc');
-  if (!IS_MOBILE) {
-    if (!toolState.locked) setActiveTool('select');
-    else updateCursor();
+  // On mobile: open directly in full-width PDF Annotate mode with 1-finger scroll (pan) by default
+  if (window.innerWidth <= 900) {
+    mobileFitMode = 'pdf';
+    updateFitModeUI();
+    setActiveTool('pan');
+  } else if (!toolState.locked) {
+    setActiveTool('select');
+  } else {
+    updateCursor();
   }
   selectedPages.clear();
   selectedPagesAnchor = -1;
@@ -1116,10 +1161,6 @@ async function openDocument(id) {
   fetchDocElementsRemote(id).then((elsMap) => {
     if (elsMap) mergeRemoteDocElements(id, elsMap);
   });
-
-  if (IS_MOBILE && doc.pages.length > 0) {
-    enterView();
-  }
 }
 
 // ---------- Document Rendering ----------
@@ -1154,8 +1195,8 @@ function renderDocument() {
 
   const frag = document.createDocumentFragment();
   doc.pages.forEach((pg, idx) => {
-    const block = buildPageBlock(pg, idx);
-    frag.appendChild(block);
+    const { viewport, block } = buildPageBlock(pg, idx);
+    frag.appendChild(viewport);
     pageInstances[pg.id] = new PageInstance(pg, block, canvasHooks);
 
     // Ensure lazy image hydration if missing locally
@@ -2035,21 +2076,21 @@ function enterView() {
 function exitSinglePage() {
   mode = 'edit';
   document.body.classList.remove('single-page', 'view-only');
-  $$('.pageBlock').forEach((b) => (b.style.display = 'block'));
-  setActiveTool('select');
+  $$('.pageViewport').forEach((vp) => (vp.style.display = 'block'));
+  setActiveTool(window.innerWidth <= 900 ? 'pan' : 'select');
   updateLaserBar();
 }
 
 function showSinglePage() {
-  const blocks = $$('.pageBlock');
-  if (blocks.length === 0) return;
-  singlePageIdx = Math.max(0, Math.min(singlePageIdx, blocks.length - 1));
-  blocks.forEach((b, i) => (b.style.display = i === singlePageIdx ? 'block' : 'none'));
-  $('singlePageIndicator').textContent = `${singlePageIdx + 1} / ${blocks.length}`;
+  const viewports = $$('.pageViewport');
+  if (viewports.length === 0) return;
+  singlePageIdx = Math.max(0, Math.min(singlePageIdx, viewports.length - 1));
+  viewports.forEach((vp, i) => (vp.style.display = i === singlePageIdx ? 'block' : 'none'));
+  $('singlePageIndicator').textContent = `${singlePageIdx + 1} / ${viewports.length}`;
 }
 
 function nextSinglePage() {
-  const total = $$('.pageBlock').length;
+  const total = $$('.pageViewport').length;
   if (singlePageIdx < total - 1) { singlePageIdx++; showSinglePage(); }
 }
 
@@ -2289,6 +2330,7 @@ function bindUI() {
   $('zoomInBtn').onclick = () => zoomIn();
   $('zoomResetBtn').onclick = () => zoomReset();
   $('zoomLockBtn').onclick = toggleZoomLock;
+  $('btnFitMode').onclick = toggleMobileFitMode;
   $('btnUploadDoc').onclick = triggerUpload;
   $('btnExportPdf').onclick = exportPDF;
   $('toolbarToggle').onclick = toggleToolbar;
@@ -2298,6 +2340,15 @@ function bindUI() {
   $('btnPrevSingle').onclick = prevSinglePage;
   $('btnNextSingle').onclick = nextSinglePage;
   $('btnExitSingle').onclick = exitSinglePage;
+
+  window.addEventListener('resize', () => {
+    if (!currentDocId) return;
+    if (_resizeFitRAF) cancelAnimationFrame(_resizeFitRAF);
+    _resizeFitRAF = requestAnimationFrame(() => {
+      _resizeFitRAF = null;
+      applyZoom(true);
+    });
+  });
 
   // Toolbar controls
   $$('.toolBtn[data-tool]').forEach((b) => {

@@ -196,7 +196,9 @@ export function drawElement(ctx, el) {
 }
 
 export function buildPageBlock(pg, idx) {
-  const maxPageW = Math.min(720, Math.max(300, window.innerWidth - 260));
+  // Canonical coordinate space matches PC so annotations align identically on PC & Mobile
+  const refW = Math.max(window.innerWidth, 1024);
+  const maxPageW = Math.min(720, Math.max(300, refW - 260));
   const maxPageH = 960;
   let PW = Math.min(maxPageW, (pg.width || 800) / 1.8);
   let PH = PW * ((pg.height || 1131) / (pg.width || 800));
@@ -214,13 +216,16 @@ export function buildPageBlock(pg, idx) {
   const CH = Math.round(PAD.top + PH + PAD.bottom);
   const DPR = Math.min(window.devicePixelRatio || 1.5, 2);
 
+  const viewport = document.createElement('div');
+  viewport.className = 'pageViewport';
+  viewport.dataset.pageId = pg.id;
+
   const block = document.createElement('div');
   block.className = 'pageBlock';
   block.dataset.pageId = pg.id;
   block.style.width = CW + 'px';
   block.style.height = CH + 'px';
   block.style.minWidth = CW + 'px';
-  block.style.marginBottom = PAGE_GAP + 'px';
 
   const num = document.createElement('div');
   num.className = 'pageNum';
@@ -246,7 +251,64 @@ export function buildPageBlock(pg, idx) {
   block.appendChild(laser);
 
   block._layout = { PW, PH, PAD, CW, CH, DPR };
-  return block;
+  viewport.appendChild(block);
+  return { viewport, block };
+}
+
+export function applyPageViewportFit(viewport, block, pg, zoom, mobileFitMode) {
+  if (!viewport || !block || !block._layout) return;
+  const { CW, CH, PAD, PW, PH } = block._layout;
+  const isCompact = window.innerWidth <= 900;
+
+  if (!isCompact) {
+    // Desktop / PC: keep exact original layout with JEE side margins
+    viewport.classList.remove('pdf-cropped');
+    viewport.style.width = '';
+    viewport.style.height = '';
+    viewport.style.marginBottom = PAGE_GAP + 'px';
+    block.style.transform = '';
+    block.style.transformOrigin = '';
+    block.style.zoom = String(zoom || 1);
+    block.style.margin = '0 auto';
+    return;
+  }
+
+  // Mobile: crisp transform-based scaling (avoids CSS zoom bugs on mobile browsers)
+  block.style.zoom = '';
+  block.style.margin = '0';
+  block.style.transformOrigin = 'top left';
+
+  const availW = Math.max(240, window.innerWidth - 12);
+  const z = Math.max(0.5, Math.min(3, zoom || 1));
+
+  if (mobileFitMode === 'pdf') {
+    // Crop neatly around the actual PDF page so text is large, crisp, and easy to read on phone
+    const pe = pg && pg.pageElement
+      ? pg.pageElement
+      : { x1: PAD.left, y1: PAD.top, x2: PAD.left + PW, y2: PAD.top + PH };
+    const cropPadX = 6;
+    const cropPadTop = 26;
+    const cropPadBottom = 8;
+    const cropX = Math.max(0, pe.x1 - cropPadX);
+    const cropY = Math.max(0, pe.y1 - cropPadTop);
+    const cropW = Math.min(CW - cropX, (pe.x2 - pe.x1) + cropPadX * 2);
+    const cropH = Math.min(CH - cropY, (pe.y2 - pe.y1) + cropPadTop + cropPadBottom);
+
+    const scale = (availW / cropW) * z;
+    viewport.classList.add('pdf-cropped');
+    viewport.style.width = Math.round(cropW * scale) + 'px';
+    viewport.style.height = Math.round(cropH * scale) + 'px';
+    viewport.style.marginBottom = '12px';
+    block.style.transform = `translate(${-cropX * scale}px, ${-cropY * scale}px) scale(${scale})`;
+  } else {
+    // Full Margins mode on mobile: shows the full canvas including JEE side-margin space
+    const scale = (availW / CW) * z;
+    viewport.classList.remove('pdf-cropped');
+    viewport.style.width = Math.round(CW * scale) + 'px';
+    viewport.style.height = Math.round(CH * scale) + 'px';
+    viewport.style.marginBottom = '14px';
+    block.style.transform = `scale(${scale})`;
+  }
 }
 
 export class PageInstance {
@@ -744,19 +806,25 @@ export class PageInstance {
   }
 
   onDown(e) {
+    const mode = this.hooks.getMode();
+    const ts = this.hooks.getToolState();
+    const tool = ts.tool;
+
+    // On mobile in pan (Read/Scroll) mode, allow native smooth 1-finger vertical/horizontal scrolling!
+    if (tool === 'pan' && mode !== 'view' && e.pointerType === 'touch') {
+      return;
+    }
+
     e.preventDefault();
     try {
       this.canvas.setPointerCapture(e.pointerId);
     } catch (_) {}
 
-    const mode = this.hooks.getMode();
     if (mode === 'view' && this.hooks.isMobile() && !e.isPrimary) return;
 
     this.hooks.onClearPageSelection();
 
     const p = this.getPt(e);
-    const ts = this.hooks.getToolState();
-    const tool = ts.tool;
     this._currentTool = tool;
 
     if (mode === 'view') {
