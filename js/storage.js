@@ -206,8 +206,8 @@ export async function loadAllLocal() {
         tag: pm.tag || '',
         pageElement: pm.pageElement || null,
         updatedAt: pm.updatedAt || 0,
-        elementsUpdatedAt: elTsMap.get(k) || pm.updatedAt || 0,
-        elements: elMap.get(k) || [],
+        elementsUpdatedAt: elTsMap.get(k) || 0,
+        elements: Array.isArray(elMap.get(k)) ? elMap.get(k) : [],
         baseDataUrl: im ? im.baseDataUrl : null,
         imageHash: im ? im.hash || '' : '',
       };

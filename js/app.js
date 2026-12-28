@@ -367,8 +367,18 @@ function updateSyncUI(info = getSyncInfo()) {
     banner.dataset.state = state;
     if (state === 'online') {
       title.textContent = 'Cloud Sync Live';
-      if (lastVerifiedSummary && lastVerifiedSummary.failed === 0) {
-        desc.textContent = `Synced ${lastVerifiedSummary.totalImages} screenshot${lastVerifiedSummary.totalImages === 1 ? '' : 's'}. Changes appear live on PC & phone.`;
+      if (lastVerifiedSummary) {
+        const localTotal = lastVerifiedSummary.totalImages || 0;
+        const remoteTotal = lastVerifiedSummary.remoteImages ?? localTotal;
+        if (lastVerifiedSummary.failed > 0) {
+          desc.textContent = `Synced ${localTotal} screenshot${localTotal === 1 ? '' : 's'} · ${lastVerifiedSummary.failed} failed — tap Sync Now.`;
+        } else if (lastVerifiedSummary.missing > 0) {
+          desc.textContent = `Synced ${localTotal} screenshot${localTotal === 1 ? '' : 's'} · ${lastVerifiedSummary.missing} not uploaded from PC yet.`;
+        } else if (remoteTotal === 0 && localTotal === 0) {
+          desc.textContent = 'Connected — waiting for PC to upload your documents & screenshots.';
+        } else {
+          desc.textContent = `Synced ${localTotal} screenshot${localTotal === 1 ? '' : 's'}. Changes appear live on PC & phone.`;
+        }
       } else {
         desc.textContent = 'Every new screenshot, page & drawing syncs instantly across devices.';
       }
@@ -566,21 +576,31 @@ async function applyServerManifest(manifest) {
 }
 
 async function applyRemoteImage(docId, pageId, baseDataUrl, width, height, hash = '') {
-  if (!baseDataUrl) return;
+  if (!baseDataUrl) return false;
   const doc = app.documents.find((d) => d.id === docId);
-  if (!doc) return;
-  const pg = (doc.pages || []).find((p) => p.id === pageId);
-  if (!pg) return;
+  const pg = doc ? (doc.pages || []).find((p) => p.id === pageId) : null;
+  const w = width || pg?.width || 800;
+  const h = height || pg?.height || 1131;
+
+  // Always persist to IndexedDB even if doc/page metadata hasn't merged yet
+  let savedOk = true;
+  try {
+    await putPageImage(docId, pageId, baseDataUrl, w, h, hash);
+  } catch (_) {
+    savedOk = false;
+  }
+
+  if (!pg) return savedOk;
   pg.baseDataUrl = baseDataUrl;
   if (hash) pg.imageHash = hash;
-  if (width) pg.width = width;
-  if (height) pg.height = height;
-  await putPageImage(docId, pageId, baseDataUrl, pg.width, pg.height, hash).catch(() => {});
+  pg.width = w;
+  pg.height = h;
   const inst = pageInstances[pageId];
   if (inst) inst.updatePageImage(baseDataUrl);
   setMobilePageImage(pageId, baseDataUrl);
   if ($('screenHome').classList.contains('active')) renderHome();
   else if ($('screenFolder').classList.contains('active')) renderFolder();
+  return savedOk;
 }
 
 function mergeRemoteFolders(remoteFolders) {
@@ -737,10 +757,11 @@ async function mergeRemotePagesTree(pagesTree) {
       if ((tombs[`${docId}::${pageId}`] || 0) > (pm.updatedAt || 0)) continue;
       const ex = existingMap.get(pageId);
       if (!ex) {
+        const cachedIm = !pm.blankImage ? await getPageImage(docId, pageId).catch(() => null) : null;
         const np = {
           id: pageId,
-          width: pm.width || 800,
-          height: pm.height || 1131,
+          width: pm.width || cachedIm?.width || 800,
+          height: pm.height || cachedIm?.height || 1131,
           blankImage: !!pm.blankImage,
           annotationsHidden: !!pm.annotationsHidden,
           starred: !!pm.starred,
@@ -749,8 +770,8 @@ async function mergeRemotePagesTree(pagesTree) {
           updatedAt: pm.updatedAt || 0,
           elementsUpdatedAt: 0,
           elements: [],
-          baseDataUrl: null,
-          imageHash: '',
+          baseDataUrl: cachedIm?.baseDataUrl || null,
+          imageHash: cachedIm?.hash || '',
         };
         existingMap.set(pageId, np);
         await putPageMeta(docId, np).catch(() => {});
@@ -829,25 +850,39 @@ function mergeRemoteDocElements(docId, elsMap) {
   if (!elsMap) return;
   const doc = app.documents.find((d) => d.id === docId);
   if (!doc) return;
+  let switchToMargins = false;
 
   for (const [pageId, payload] of Object.entries(elsMap)) {
     if (!payload || payload._by === CLIENT_ID) continue;
     const pg = (doc.pages || []).find((p) => p.id === pageId);
     if (!pg) continue;
+    const items = Array.isArray(payload.items) ? payload.items : [];
     const incomingTs = Number(payload.updatedAt) || 0;
     const localTs = Number(pg.elementsUpdatedAt) || 0;
-    if (incomingTs < localTs) continue;
-    if (incomingTs === localTs && (pg.elements || []).length > 0) continue;
+    const localEmpty = !Array.isArray(pg.elements) || pg.elements.length === 0;
+    if (!(localEmpty && localTs === 0 && items.length > 0)) {
+      if (incomingTs < localTs) continue;
+      if (incomingTs === localTs && !localEmpty) continue;
+    }
 
-    const items = Array.isArray(payload.items) ? payload.items : [];
     pg.elements = items;
     pg.elementsUpdatedAt = incomingTs || Date.now();
     putPageElements(docId, pageId, items, pg.elementsUpdatedAt).catch(() => {});
     if (docId === currentDocId) {
       const inst = pageInstances[pageId];
       if (inst) inst.applyRemoteElements(items);
-      updateMobilePageAnnotations(pg);
+      if (_renderedAsMobile && mobileFitMode === 'pdf' && pageHasMarginContent(pg)) {
+        switchToMargins = true;
+      } else {
+        updateMobilePageAnnotations(pg);
+      }
     }
+  }
+
+  if (switchToMargins && docId === currentDocId && _renderedAsMobile && mobileFitMode === 'pdf') {
+    mobileFitMode = 'margins';
+    updateFitModeUI();
+    renderDocument();
   }
 }
 
@@ -886,6 +921,10 @@ const syncCallbacks = {
   },
   onRemoteImagePut: (docId, pageId, baseDataUrl, width, height, hash) => {
     return applyRemoteImage(docId, pageId, baseDataUrl, width, height, hash);
+  },
+  onRemoteImageMissing: (_docId, pageId) => {
+    const rec = _gpdfCanvases.get(pageId);
+    if (rec && rec.sheet) rec.sheet.classList.remove('loading');
   },
 };
 
@@ -1562,9 +1601,10 @@ async function openDocument(id) {
   currentDocId = id;
   $('docTitle').textContent = doc.name;
   goScreen('screenDoc');
-  // On mobile: open directly in full-width PDF Annotate mode with 1-finger scroll (pan) by default
+  // On mobile: open in clean full-width PDF view, or automatically switch to Margins view
+  // when any PC page contains drawings/notes/pasted screenshots outside the PDF sheet (or on blank pages)
   if (window.innerWidth <= 900) {
-    mobileFitMode = 'pdf';
+    mobileFitMode = docHasMarginContent(doc) ? 'margins' : 'pdf';
     updateFitModeUI();
     setActiveTool('pan');
   } else if (!toolState.locked) {
@@ -1859,6 +1899,37 @@ function pageHasVisibleAnnotations(pg) {
   return !pg.annotationsHidden && Array.isArray(pg.elements) && pg.elements.length > 0;
 }
 
+function pageHasMarginContent(pg) {
+  if (!pageHasVisibleAnnotations(pg)) return false;
+  if (pg.blankImage) return true;
+  const { pe } = getCanonicalPageLayout(pg);
+  const pad = 12;
+  for (const el of pg.elements) {
+    if (!el || el.type === 'page') continue;
+    if (Array.isArray(el.points) && el.points.length > 0) {
+      for (const p of el.points) {
+        if (p && (p.x < pe.x1 - pad || p.x > pe.x2 + pad || p.y < pe.y1 - pad || p.y > pe.y2 + pad)) {
+          return true;
+        }
+      }
+    } else if (typeof el.x1 === 'number' && typeof el.x2 === 'number') {
+      const minX = Math.min(el.x1, el.x2);
+      const maxX = Math.max(el.x1, el.x2);
+      const minY = Math.min(el.y1 || 0, el.y2 || 0);
+      const maxY = Math.max(el.y1 || 0, el.y2 || 0);
+      if (minX < pe.x1 - pad || maxX > pe.x2 + pad || minY < pe.y1 - pad || maxY > pe.y2 + pad) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function docHasMarginContent(doc) {
+  if (!doc || !Array.isArray(doc.pages)) return false;
+  return doc.pages.some((pg) => pageHasMarginContent(pg));
+}
+
 function paintMobileAnnotCanvas(pg, canvas) {
   if (!canvas || !canvas.isConnected) return;
   const token = (canvas._paintToken || 0) + 1;
@@ -1895,8 +1966,8 @@ function paintMobileAnnotCanvas(pg, canvas) {
   ctx.translate(-srcX, -srcY);
   for (let i = 0; i < pg.elements.length; i++) {
     const el = pg.elements[i];
-    if (el.type === 'image' && el.src && (!el._img || !el._img.complete)) {
-      if (!el._img) {
+    if (el.type === 'image' && el.src && (!el._img || el._img.src !== el.src || !el._img.complete)) {
+      if (!el._img || el._img.src !== el.src) {
         const im = new Image();
         im.onload = () => {
           if (canvas.isConnected && canvas._paintToken === token) {
@@ -3472,10 +3543,19 @@ function bindUI() {
     }
     showToast('Syncing all documents & screenshots…');
     const summary = await reconcileWithCloud();
+    const info = getSyncInfo();
     if (!summary) {
-      showToast('Sync busy or offline — retrying automatically', '');
+      if (info.state === 'error' && info.error) {
+        showToast(info.error, 'error');
+      } else {
+        showToast('Sync busy or offline — retrying automatically', '');
+      }
     } else if (summary.failed > 0) {
-      showToast(`Synced ${summary.downloaded + summary.uploaded}, ${summary.failed} pending retry`, 'error');
+      showToast(`Synced ${summary.downloaded + summary.uploaded}, ${summary.failed} failed — tap Retry`, 'error');
+    } else if (summary.missing > 0) {
+      showToast(`${summary.missing} screenshot${summary.missing === 1 ? '' : 's'} not uploaded from PC yet`, '');
+    } else if ((summary.remoteImages ?? summary.totalImages) === 0 && summary.totalImages === 0) {
+      showToast('Connected — open PC once to upload your files', '');
     } else {
       showToast(`100% synced · ${summary.totalImages} screenshot${summary.totalImages === 1 ? '' : 's'} verified`, 'success');
     }

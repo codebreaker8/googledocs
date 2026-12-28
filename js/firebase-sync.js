@@ -84,7 +84,8 @@ let _uploadQueue = []; // [{ docId, pageId, key, width, height, updatedAt, dataU
 let _activeUploads = new Set();
 let _dlWorkers = 0;
 let _ulWorkers = 0;
-let _stats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
+let _stats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0, missing: 0 };
+let _lastRemoteImageCount = 0;
 
 // ---------- Utilities ----------
 
@@ -100,9 +101,37 @@ function tombPageKey(docId, pageId) {
   return `${docId}::${pageId}`;
 }
 
+function toArray(val) {
+  if (Array.isArray(val)) return val.filter((v) => v !== undefined && v !== null);
+  if (val && typeof val === 'object') {
+    return Object.keys(val)
+      .sort((a, b) => Number(a) - Number(b))
+      .map((k) => val[k])
+      .filter((v) => v !== undefined && v !== null);
+  }
+  return [];
+}
+
+function normalizeElementItem(el) {
+  if (!el || typeof el !== 'object') return null;
+  const copy = { ...el };
+  delete copy._img;
+  if (copy.points !== undefined) {
+    copy.points = toArray(copy.points)
+      .map((p) => (p && typeof p === 'object' ? { x: Number(p.x) || 0, y: Number(p.y) || 0 } : null))
+      .filter(Boolean);
+  }
+  return copy;
+}
+
+function normalizeElementsArray(items) {
+  return toArray(items).map(normalizeElementItem).filter(Boolean);
+}
+
 function stripUndefined(obj) {
-  if (!obj || typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) return obj.map(stripUndefined);
+  if (obj === null || typeof obj !== 'object') return obj;
+  if (typeof obj === 'number' && !Number.isFinite(obj)) return 0;
+  if (Array.isArray(obj)) return obj.filter((v) => v !== undefined).map(stripUndefined);
   const out = {};
   for (const [k, v] of Object.entries(obj)) {
     if (v !== undefined) out[k] = stripUndefined(v);
@@ -131,14 +160,13 @@ export async function computeImageHash(dataUrl) {
 }
 
 // Fast client-side resize/compress only for very large screenshots so every page loads in <5-10s
-async function compressForCloudIfNeeded(dataUrl) {
-  if (!dataUrl || dataUrl.length <= MAX_NODE_DATAURL_BYTES) return dataUrl;
+async function compressForCloudIfNeeded(dataUrl, maxBytes = MAX_NODE_DATAURL_BYTES, maxDim = 1600) {
+  if (!dataUrl || dataUrl.length <= maxBytes) return dataUrl;
   if (!/^data:image\//i.test(dataUrl)) return dataUrl;
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 1600;
         let w = img.naturalWidth || img.width || 1200;
         let h = img.naturalHeight || img.height || 1600;
         if (w > maxDim || h > maxDim) {
@@ -155,7 +183,7 @@ async function compressForCloudIfNeeded(dataUrl) {
         ctx.drawImage(img, 0, 0, w, h);
         let q = 0.78;
         let out = canvas.toDataURL('image/jpeg', q);
-        while (out.length > MAX_NODE_DATAURL_BYTES && q > 0.46) {
+        while (out.length > maxBytes && q > 0.44) {
           q -= 0.1;
           out = canvas.toDataURL('image/jpeg', q);
         }
@@ -167,6 +195,28 @@ async function compressForCloudIfNeeded(dataUrl) {
     img.onerror = () => resolve(dataUrl);
     img.src = dataUrl;
   });
+}
+
+async function prepareElementsForCloud(items) {
+  const normalized = normalizeElementsArray(items);
+  const out = [];
+  for (const el of normalized) {
+    if (el.type === 'image' && typeof el.src === 'string' && el.src.length > 420 * 1024) {
+      const compressed = await compressForCloudIfNeeded(el.src, 420 * 1024, 1280);
+      out.push({ ...el, src: compressed });
+    } else {
+      out.push(el);
+    }
+  }
+  return stripUndefined(out);
+}
+
+async function writeChunkedPatch(patchObj, chunkSize = 25) {
+  const entries = Object.entries(patchObj);
+  for (let i = 0; i < entries.length; i += chunkSize) {
+    const chunk = Object.fromEntries(entries.slice(i, i + chunkSize));
+    await update(ref(db, ROOT_PATH), chunk);
+  }
 }
 
 function normalizeFirebaseError(err) {
@@ -301,15 +351,18 @@ function updateProgress() {
   } else if (!busy) {
     if (_stats.total > 0) {
       const list = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
+      const localCount = list.filter((p) => !p.blankImage && p.hasLocalImage).length;
       lastVerifiedSummary = {
         at: Date.now(),
-        totalImages: list.filter((p) => !p.blankImage && p.hasLocalImage).length,
+        totalImages: localCount,
+        remoteImages: Math.max(_lastRemoteImageCount, localCount),
         uploaded: _stats.uploaded,
         downloaded: _stats.downloaded,
         failed: _stats.failed,
+        missing: _stats.missing,
       };
     }
-    _stats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
+    _stats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0, missing: 0 };
     progress = { done: 0, total: 0, label: '' };
   }
   emitState();
@@ -350,7 +403,7 @@ function pumpDownloadPool() {
         if (snap.exists()) {
           const val = snap.val();
           if (val && val.dataUrl) {
-            await handlers.onRemoteImagePut?.(
+            const ok = await handlers.onRemoteImagePut?.(
               val.docId || task.docId,
               val.pageId || task.pageId,
               val.dataUrl,
@@ -358,8 +411,15 @@ function pumpDownloadPool() {
               val.height || 1131,
               val.hash || ''
             );
-            _stats.downloaded++;
+            if (ok !== false) _stats.downloaded++;
+            else _stats.failed++;
+          } else {
+            _stats.missing++;
+            handlers.onRemoteImageMissing?.(task.docId, task.pageId);
           }
+        } else {
+          _stats.missing++;
+          handlers.onRemoteImageMissing?.(task.docId, task.pageId);
         }
         _stats.done++;
       } catch (err) {
@@ -424,6 +484,7 @@ function pumpUploadPool() {
       try {
         const rawUrl = task.dataUrl || (await handlers.getLocalImageDataUrl?.(task.docId, task.pageId));
         if (!rawUrl) {
+          _stats.missing++;
           _stats.done++;
           return;
         }
@@ -451,6 +512,7 @@ function pumpUploadPool() {
         };
         await set(ref(db, `${ROOT_PATH}/images/${task.key}`), payload);
         await set(ref(db, `${ROOT_PATH}/imageIndex/${task.key}`), indexMeta);
+        _lastRemoteImageCount = Math.max(_lastRemoteImageCount, _stats.uploaded + 1);
         handlers.onLocalImageHashUpdated?.(task.docId, task.pageId, hash);
         outbox.delete(`img:${task.key}`);
         scheduleSaveOutbox();
@@ -494,11 +556,11 @@ function attachRealtimeListeners() {
   const unsubConn = onValue(ref(db, '.info/connected'), (snap) => {
     isConnected = !!snap.val();
     if (isConnected) {
-      setState('online');
+      if (syncState !== 'error') setState('online');
       flushOutbox();
       if (_downloadQueue.length > 0) pumpDownloadPool();
       if (_uploadQueue.length > 0) pumpUploadPool();
-    } else if (currentUser) {
+    } else if (currentUser && syncState !== 'error') {
       setState(navigator.onLine ? 'connecting' : 'offline');
     }
   });
@@ -528,11 +590,11 @@ function attachRealtimeListeners() {
     onChildAdded(dRef, (snap) => {
       if (!_initialSynced) return;
       const v = snap.val();
-      if (v && v._by !== CLIENT_ID) handlers.onRemoteDocPut?.(v);
+      if (v && v._by !== CLIENT_ID) handlers.onRemoteDocPut?.({ ...v, pageOrder: toArray(v.pageOrder) });
     }),
     onChildChanged(dRef, (snap) => {
       const v = snap.val();
-      if (v && v._by !== CLIENT_ID) handlers.onRemoteDocPut?.(v);
+      if (v && v._by !== CLIENT_ID) handlers.onRemoteDocPut?.({ ...v, pageOrder: toArray(v.pageOrder) });
     }),
     onChildRemoved(dRef, (snap) => {
       if (!_initialSynced) return;
@@ -566,13 +628,13 @@ function attachRealtimeListeners() {
       if (!_initialSynced) return;
       const v = snap.val();
       if (v && v.docId && v.pageId && v._by !== CLIENT_ID) {
-        handlers.onRemoteElementsPut?.(v.docId, v.pageId, v.items || [], v.updatedAt || Date.now());
+        handlers.onRemoteElementsPut?.(v.docId, v.pageId, normalizeElementsArray(v.items), v.updatedAt || Date.now());
       }
     }),
     onChildChanged(elRef, (snap) => {
       const v = snap.val();
       if (v && v.docId && v.pageId && v._by !== CLIENT_ID) {
-        handlers.onRemoteElementsPut?.(v.docId, v.pageId, v.items || [], v.updatedAt || Date.now());
+        handlers.onRemoteElementsPut?.(v.docId, v.pageId, normalizeElementsArray(v.items), v.updatedAt || Date.now());
       }
     })
   );
@@ -585,7 +647,12 @@ function attachRealtimeListeners() {
     if (!v || !v.docId || !v.pageId || v._by === CLIENT_ID) return;
     const localList = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
     const lp = localList.find((x) => x.docId === v.docId && x.pageId === v.pageId);
-    if (!lp || !lp.hasLocalImage || (v.hash && lp.imageHash && v.hash !== lp.imageHash)) {
+    const needsDownload =
+      !lp ||
+      !lp.hasLocalImage ||
+      (v.hash && v.hash !== lp.imageHash) ||
+      (!v.hash && (v.updatedAt || 0) > (lp.updatedAt || 0));
+    if (needsDownload) {
       enqueueDownload(v.docId, v.pageId, true);
     }
   };
@@ -618,57 +685,93 @@ export async function reconcileWithCloud() {
     const rElsObj = elsSnap.val() || {};
     const rImgIdxObj = imgIdxSnap.val() || {};
     const rTombs = tombsSnap.val() || { folders: {}, docs: {}, pages: {} };
+    _lastRemoteImageCount = Object.keys(rImgIdxObj).length;
 
     mergeServerTombstones(rTombs);
 
     // 1. Instantly hydrate all remote metadata into local app (< 1s!)
     await handlers.applyRemoteManifest?.({
       folders: Object.values(rFoldersObj),
-      docs: Object.values(rDocsObj),
+      docs: Object.values(rDocsObj).map((d) => (d ? { ...d, pageOrder: toArray(d.pageOrder) } : d)),
       pages: Object.values(rPagesObj),
-      elements: Object.values(rElsObj),
+      elements: Object.values(rElsObj).map((em) =>
+        em ? { ...em, items: normalizeElementsArray(em.items) } : em
+      ),
       tombstones,
     });
 
-    // 2. Batch-upload any local metadata missing or newer than cloud in ONE round-trip
+    // 2. Upload lightweight metadata in safe chunked batches (never fails due to large pasted images!)
     const localSnap = handlers.buildLocalMergePayload ? handlers.buildLocalMergePayload() : {};
-    const patch = {};
-    let hasPatch = false;
+    const metaPatch = {};
+    let hasMetaPatch = false;
 
     for (const f of localSnap.folders || []) {
+      if ((tombstones.folders[f.id] || 0) > (f.updatedAt || f.createdAt || 0)) continue;
       const k = safeKey(f.id);
       const rf = rFoldersObj[k];
       if (!rf || (f.updatedAt || 0) > (rf.updatedAt || 0)) {
-        patch[`folders/${k}`] = stripUndefined({ ...f, _by: CLIENT_ID });
-        hasPatch = true;
+        metaPatch[`folders/${k}`] = stripUndefined({ ...f, _by: CLIENT_ID });
+        hasMetaPatch = true;
       }
     }
     for (const d of localSnap.docs || []) {
+      if ((tombstones.docs[d.id] || 0) > (d.updatedAt || 0)) continue;
       const k = safeKey(d.id);
       const rd = rDocsObj[k];
       if (!rd || (d.updatedAt || 0) > (rd.updatedAt || 0)) {
-        patch[`docs/${k}`] = stripUndefined({ ...d, _by: CLIENT_ID });
-        hasPatch = true;
+        metaPatch[`docs/${k}`] = stripUndefined({ ...d, pageOrder: toArray(d.pageOrder), _by: CLIENT_ID });
+        hasMetaPatch = true;
       }
     }
     for (const p of localSnap.pages || []) {
+      if ((tombstones.pages[tombPageKey(p.docId, p.id)] || 0) > (p.updatedAt || 0)) continue;
       const k = pageKey(p.docId, p.id);
       const rp = rPagesObj[k];
       if (!rp || (p.updatedAt || 0) > (rp.updatedAt || 0)) {
-        patch[`pages/${k}`] = stripUndefined({ ...p, _by: CLIENT_ID });
-        hasPatch = true;
+        metaPatch[`pages/${k}`] = stripUndefined({ ...p, _by: CLIENT_ID });
+        hasMetaPatch = true;
       }
     }
+    if (hasMetaPatch) {
+      await writeChunkedPatch(metaPatch, 25);
+    }
+
+    // 2b. Upload each page's elements independently (compressed!) so one big pasted image never blocks sync
+    const elTasks = [];
     for (const em of localSnap.elements || []) {
+      if ((tombstones.pages[tombPageKey(em.docId, em.pageId)] || 0) > (em.updatedAt || 0)) continue;
       const k = pageKey(em.docId, em.pageId);
       const re = rElsObj[k];
-      if (!re || (em.updatedAt || 0) > (re.updatedAt || 0)) {
-        patch[`elements/${k}`] = stripUndefined({ ...em, _by: CLIENT_ID });
-        hasPatch = true;
+      const remoteCount = re ? normalizeElementsArray(re.items).length : 0;
+      const localCount = normalizeElementsArray(em.items).length;
+      if (!re || (em.updatedAt || 0) > (re.updatedAt || 0) || (remoteCount === 0 && localCount > 0)) {
+        elTasks.push({ k, em });
       }
     }
-    if (hasPatch) {
-      await update(ref(db, ROOT_PATH), patch);
+    let elementUploadErrors = 0;
+    let firstElementError = null;
+    for (let i = 0; i < elTasks.length; i += 3) {
+      const slice = elTasks.slice(i, i + 3);
+      await Promise.all(
+        slice.map(async ({ k, em }) => {
+          try {
+            const prepared = await prepareElementsForCloud(em.items);
+            await set(
+              ref(db, `${ROOT_PATH}/elements/${k}`),
+              stripUndefined({
+                docId: em.docId,
+                pageId: em.pageId,
+                items: prepared,
+                updatedAt: em.updatedAt || Date.now(),
+                _by: CLIENT_ID,
+              })
+            );
+          } catch (err) {
+            elementUploadErrors++;
+            if (!firstElementError) firstElementError = err;
+          }
+        })
+      );
     }
 
     // 3. Diff imageIndex both ways -> parallel download & upload pools
@@ -680,7 +783,12 @@ export async function reconcileWithCloud() {
       if (!rm || !rm.docId || !rm.pageId) continue;
       remoteImgKeys.add(k);
       const lp = localImgMap.get(k);
-      if (!lp || !lp.hasLocalImage || (rm.hash && lp.imageHash && rm.hash !== lp.imageHash)) {
+      const needsDownload =
+        !lp ||
+        !lp.hasLocalImage ||
+        (rm.hash && rm.hash !== lp.imageHash) ||
+        (!rm.hash && (rm.updatedAt || 0) > (lp.updatedAt || 0));
+      if (needsDownload) {
         enqueueDownload(rm.docId, rm.pageId, false);
       }
     }
@@ -694,15 +802,23 @@ export async function reconcileWithCloud() {
 
     _initialSynced = true;
     attachRealtimeListeners();
-    setState(isConnected || navigator.onLine ? 'online' : 'offline');
+
+    if (elementUploadErrors > 0) {
+      setState('error', normalizeFirebaseError(firstElementError));
+    } else {
+      setState(isConnected || navigator.onLine ? 'online' : 'offline');
+    }
 
     if (_downloadQueue.length === 0 && _uploadQueue.length === 0 && _dlWorkers === 0 && _ulWorkers === 0) {
+      const localCount = localImgs.filter((p) => !p.blankImage && p.hasLocalImage).length;
       lastVerifiedSummary = {
         at: Date.now(),
-        totalImages: localImgs.filter((p) => !p.blankImage && p.hasLocalImage).length,
+        totalImages: localCount,
+        remoteImages: Object.keys(rImgIdxObj).length,
         uploaded: 0,
         downloaded: 0,
-        failed: 0,
+        failed: elementUploadErrors,
+        missing: 0,
       };
       emitState();
     }
@@ -833,6 +949,7 @@ async function flushOutbox() {
   const entries = Array.from(outbox.entries());
   const metaPatch = {};
   const metaKeys = [];
+  const elEntries = [];
 
   for (const [key, action] of entries) {
     if (action.type === 'image:put') {
@@ -852,7 +969,11 @@ async function flushOutbox() {
         metaKeys.push(key);
         break;
       case 'doc:put':
-        metaPatch[`docs/${safeKey(action.docMeta.id)}`] = stripUndefined({ ...action.docMeta, _by: CLIENT_ID });
+        metaPatch[`docs/${safeKey(action.docMeta.id)}`] = stripUndefined({
+          ...action.docMeta,
+          pageOrder: toArray(action.docMeta.pageOrder),
+          _by: CLIENT_ID,
+        });
         metaKeys.push(key);
         break;
       case 'doc:del':
@@ -879,14 +1000,7 @@ async function flushOutbox() {
         break;
       }
       case 'elements:put':
-        metaPatch[`elements/${pageKey(action.docId, action.pageId)}`] = stripUndefined({
-          docId: action.docId,
-          pageId: action.pageId,
-          items: action.items || [],
-          updatedAt: action.updatedAt || Date.now(),
-          _by: CLIENT_ID,
-        });
-        metaKeys.push(key);
+        elEntries.push([key, action]);
         break;
       default:
         outbox.delete(key);
@@ -894,17 +1008,32 @@ async function flushOutbox() {
     }
   }
 
-  if (metaKeys.length > 0) {
+  if (metaKeys.length > 0 || elEntries.length > 0) {
     _activeOps++;
     emitState();
     try {
-      await update(ref(db, ROOT_PATH), metaPatch);
-      for (const k of metaKeys) outbox.delete(k);
-      scheduleSaveOutbox();
-    } catch (err) {
-      if (/permission_denied/i.test(err?.message || '')) {
-        setState('error', normalizeFirebaseError(err));
+      if (metaKeys.length > 0) {
+        await writeChunkedPatch(metaPatch, 25);
+        for (const k of metaKeys) outbox.delete(k);
+        scheduleSaveOutbox();
       }
+      for (const [key, action] of elEntries) {
+        const prepared = await prepareElementsForCloud(action.items);
+        await set(
+          ref(db, `${ROOT_PATH}/elements/${pageKey(action.docId, action.pageId)}`),
+          stripUndefined({
+            docId: action.docId,
+            pageId: action.pageId,
+            items: prepared,
+            updatedAt: action.updatedAt || Date.now(),
+            _by: CLIENT_ID,
+          })
+        );
+        outbox.delete(key);
+        scheduleSaveOutbox();
+      }
+    } catch (err) {
+      setState('error', normalizeFirebaseError(err));
     } finally {
       _activeOps = Math.max(0, _activeOps - 1);
       emitState();
@@ -985,11 +1114,7 @@ export function deletePageRemote(docId, pageId) {
 
 export function pushPageElements(docId, pageId, elements, updatedAt = Date.now()) {
   if (!docId || !pageId) return;
-  const clean = (elements || []).map((el) => {
-    const c = { ...el };
-    delete c._img;
-    return c;
-  });
+  const clean = normalizeElementsArray(elements);
   enqueueMutation(`els:${tombPageKey(docId, pageId)}`, { type: 'elements:put', docId, pageId, items: clean, updatedAt });
 }
 
