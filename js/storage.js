@@ -119,16 +119,28 @@ export async function putPageElements(docId, pageId, elements, updatedAt = Date.
   return txDone(tx);
 }
 
-export async function putPageImage(docId, pageId, baseDataUrl, width, height) {
+export async function putPageImage(docId, pageId, baseDataUrl, width, height, hash = '') {
   const db = await openV2();
+  const k = pageKey(docId, pageId);
+  let resolvedHash = hash;
+  if (!resolvedHash && baseDataUrl) {
+    try {
+      const readTx = db.transaction('images', 'readonly');
+      const existing = await reqPromise(readTx.objectStore('images').get(k));
+      if (existing && existing.hash && existing.baseDataUrl === baseDataUrl) {
+        resolvedHash = existing.hash;
+      }
+    } catch (_) {}
+  }
   const tx = db.transaction('images', 'readwrite');
   tx.objectStore('images').put({
-    key: pageKey(docId, pageId),
+    key: k,
     docId,
     pageId,
     baseDataUrl: baseDataUrl || null,
     width: width || 800,
     height: height || 1131,
+    hash: resolvedHash || '',
   });
   return txDone(tx);
 }
@@ -169,7 +181,11 @@ export async function loadAllLocal() {
   for (const p of pages || []) pageMap.set(p.key, p);
 
   const elMap = new Map();
-  for (const e of elements || []) elMap.set(e.key, e.elements || []);
+  const elTsMap = new Map();
+  for (const e of elements || []) {
+    elMap.set(e.key, e.elements || []);
+    elTsMap.set(e.key, e.updatedAt || 0);
+  }
 
   const imgMap = new Map();
   for (const im of images || []) imgMap.set(im.key, im);
@@ -192,8 +208,10 @@ export async function loadAllLocal() {
           tag: pm.tag || '',
           pageElement: pm.pageElement || null,
           updatedAt: pm.updatedAt || 0,
+          elementsUpdatedAt: elTsMap.get(k) || pm.updatedAt || 0,
           elements: elMap.get(k) || [],
           baseDataUrl: im ? im.baseDataUrl : null,
+          imageHash: im ? im.hash || '' : '',
         };
       })
       .filter(Boolean);
