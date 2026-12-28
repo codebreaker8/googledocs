@@ -19,18 +19,14 @@ import {
 } from './storage.js';
 import {
   CLIENT_ID,
-  normalizePairCode,
-  hasActivePeers,
+  ALLOWED_EMAIL,
+  hasActiveCloud,
   getSyncInfo,
   getLocalTombstones,
-  setPairingPin,
-  submitPairingPinResponse,
-  cancelPendingPin,
-  regenerateMyCode,
-  initP2PSync,
-  connectToPairCode,
-  disconnectAllPeers,
-  reconcileWithPeers,
+  initFirebaseSync,
+  signInWithGoogle,
+  signOutCloud,
+  reconcileWithCloud,
   pushFolder,
   deleteFolderRemote,
   pushDocMeta,
@@ -39,9 +35,9 @@ import {
   deletePageRemote,
   pushPageElements,
   pushPageImage,
-  requestPageImageP2P,
-  prioritizePageImageP2P,
-} from './p2p-sync.js';
+  requestPageImageCloud,
+  prioritizePageImageCloud,
+} from './firebase-sync.js';
 import {
   PageInstance,
   buildPageBlock,
@@ -226,9 +222,6 @@ function renderStaticIcons() {
   $('btnExitSingle').innerHTML = icon('close');
   $('syncModalClose').innerHTML = icon('close');
   $('shortcutsCloseBtn').innerHTML = icon('close');
-  $('btnCopyRoomLink').innerHTML = `${icon('copy', 'ic-sm')}<span>Copy</span>`;
-  const refBtn = $('btnRefreshPairCode');
-  if (refBtn) refBtn.innerHTML = icon('refresh', 'ic-sm');
 }
 
 function updateThemeUI() {
@@ -266,135 +259,82 @@ function persistToolState() {
   }).catch(() => {});
 }
 
-// ---------- Serverless P2P QR Live Sync & Linked Devices Modal ----------
+// ---------- Firebase Google Cloud Sync & Single-Account Gate ----------
 
-let _lastQrUrl = '';
-let _pendingUrlPairCode = '';
-let _autoPairedFromUrl = false;
-let _qrRetryTimer = null;
-
-function buildPairUrl(code) {
-  const url = new URL(window.location.href);
-  url.searchParams.delete('room');
-  const clean = normalizePairCode(code);
-  if (clean) url.searchParams.set('pair', clean);
-  else url.searchParams.delete('pair');
-  return url.toString();
-}
-
-function renderQRCode(text) {
-  const box = $('qrCodeBox');
-  if (!box || !text) return;
-  if (_lastQrUrl === text && box.querySelector('canvas, img')) return;
-  _lastQrUrl = text;
-  box.innerHTML = '';
-  if (window.QRCode) {
-    clearTimeout(_qrRetryTimer);
-    try {
-      new window.QRCode(box, {
-        text,
-        width: 140,
-        height: 140,
-        colorDark: '#0f172a',
-        colorLight: '#ffffff',
-        correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 0,
-      });
-    } catch (_) {
-      box.textContent = text;
-    }
-  } else {
-    box.textContent = 'QR loading…';
-    clearTimeout(_qrRetryTimer);
-    _qrRetryTimer = setTimeout(() => {
-      _lastQrUrl = '';
-      renderQRCode(text);
-    }, 400);
-  }
-}
-
-function renderPairDisplay(code) {
-  const clean = normalizePairCode(code);
-  const codeEl = $('myPairCode');
-  if (codeEl) codeEl.textContent = clean || '------';
-  const linkInput = $('syncShareLink');
-  if (clean.length === 6) {
-    const pairUrl = buildPairUrl(clean);
-    if (linkInput) linkInput.value = pairUrl;
-    renderQRCode(pairUrl);
-  } else if (linkInput) {
-    linkInput.value = '';
-  }
-}
-
-function renderTrustedDevicesList(info) {
-  const listEl = $('trustedDevicesList');
-  if (!listEl) return;
-  const connected = Array.isArray(info?.connectedPeers) ? info.connectedPeers : [];
-  const trusted = Array.isArray(info?.trustedPeers) ? info.trustedPeers : [];
-  const onlineCodes = new Set(connected.map((p) => p.code));
-  const merged = [
-    ...connected.map((p) => ({ ...p, online: true })),
-    ...trusted.filter((p) => !onlineCodes.has(p.code)).map((p) => ({ ...p, online: false })),
-  ];
-
-  listEl.innerHTML = '';
-  if (merged.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'deviceMeta';
-    empty.textContent = 'No linked devices yet. Scan the QR above on your phone.';
-    listEl.appendChild(empty);
-    return;
-  }
-
-  for (const dev of merged) {
-    const row = document.createElement('div');
-    row.className = 'deviceRow';
-
-    const infoCol = document.createElement('div');
-    infoCol.className = 'deviceInfo';
-
-    const name = document.createElement('div');
-    name.className = 'deviceName';
-    const dot = document.createElement('span');
-    dot.className = dev.online ? 'deviceOnlineDot online' : 'deviceOnlineDot';
-    const labelSpan = document.createElement('span');
-    labelSpan.textContent = dev.label || dev.code || 'Linked Device';
-    name.append(dot, labelSpan);
-
-    const meta = document.createElement('div');
-    meta.className = 'deviceMeta';
-    const statusTxt = dev.online
-      ? 'Online now · Live mirroring'
-      : `Last seen ${formatRelative(dev.lastSeen)}`;
-    meta.textContent = dev.code ? `${dev.code} · ${statusTxt}` : statusTxt;
-
-    infoCol.append(name, meta);
-    row.appendChild(infoCol);
-    listEl.appendChild(row);
-  }
-}
-
-function setPinPromptError(msg) {
-  const el = $('pairPinPromptError');
+function setGoogleGateError(msg) {
+  const el = $('googleGateError');
   if (!el) return;
   el.textContent = msg || '';
   el.style.display = msg ? 'block' : 'none';
 }
 
+function showGoogleGate(errorMsg = '') {
+  closeSyncModal();
+  const gate = $('googleGate');
+  if (gate) {
+    gate.classList.add('open');
+    gate.setAttribute('aria-hidden', 'false');
+  }
+  setGoogleGateError(errorMsg);
+}
+
+function hideGoogleGate() {
+  const gate = $('googleGate');
+  if (gate) {
+    gate.classList.remove('open');
+    gate.setAttribute('aria-hidden', 'true');
+  }
+  setGoogleGateError('');
+}
+
+function updateAccountUI(user) {
+  const accRow = $('cloudAccountRow');
+  const signedOutBox = $('cloudSignedOutBox');
+  const syncBtn = $('btnVerifySync');
+  if (user) {
+    if (accRow) accRow.style.display = 'flex';
+    if (signedOutBox) signedOutBox.style.display = 'none';
+    if (syncBtn) syncBtn.style.display = 'inline-flex';
+    const nameEl = $('cloudUserName');
+    const emailEl = $('cloudUserEmail');
+    const avEl = $('cloudAvatar');
+    if (nameEl) nameEl.textContent = user.displayName || 'CODE BREAKER';
+    if (emailEl) emailEl.textContent = user.email || ALLOWED_EMAIL;
+    if (avEl) {
+      avEl.textContent = '';
+      if (user.photoURL) {
+        const img = document.createElement('img');
+        img.src = user.photoURL;
+        img.alt = user.displayName || 'Account';
+        img.referrerPolicy = 'no-referrer';
+        img.onerror = () => {
+          avEl.textContent = (user.displayName || user.email || 'A').charAt(0).toUpperCase();
+        };
+        avEl.appendChild(img);
+      } else {
+        avEl.textContent = (user.displayName || user.email || 'A').charAt(0).toUpperCase();
+      }
+    }
+  } else {
+    if (accRow) accRow.style.display = 'none';
+    if (signedOutBox) signedOutBox.style.display = 'flex';
+    if (syncBtn) syncBtn.style.display = 'none';
+  }
+}
+
 function updateSyncUI(info = getSyncInfo()) {
-  const state = info?.state || 'idle';
+  const state = info?.state || 'signed_out';
   const error = info?.error || '';
-  const peerCount = Number(info?.peerCount) || 0;
   const queued = Number(info?.queuedCount) || 0;
   const progTotal = info?.progress?.total || 0;
   const progDone = info?.progress?.done || 0;
   const lastVerifiedSummary = info?.lastVerifiedSummary || null;
 
-  let shortLabel = 'Link Phone';
+  let shortLabel = 'Sign in';
   if (state === 'syncing') {
     shortLabel = progTotal > 0 ? `${progDone}/${progTotal}` : 'Syncing';
   } else if (state === 'online') {
-    shortLabel = peerCount > 1 ? `Live (${peerCount})` : 'Live';
+    shortLabel = 'Live';
   } else if (state === 'connecting') {
     shortLabel = 'Connecting';
   } else if (state === 'offline') {
@@ -414,9 +354,7 @@ function updateSyncUI(info = getSyncInfo()) {
     if (lbl) lbl.textContent = shortLabel;
   });
 
-  if (info?.myCode) {
-    renderPairDisplay(info.myCode);
-  }
+  updateAccountUI(info?.user || null);
 
   const banner = $('syncBanner');
   const title = $('syncBannerTitle');
@@ -428,79 +366,44 @@ function updateSyncUI(info = getSyncInfo()) {
   if (banner && title && desc) {
     banner.dataset.state = state;
     if (state === 'online') {
-      title.textContent = `Live P2P Connected · ${peerCount} device${peerCount === 1 ? '' : 's'} linked`;
+      title.textContent = 'Cloud Sync Live';
       if (lastVerifiedSummary && lastVerifiedSummary.failed === 0) {
-        desc.textContent = `Verified ${lastVerifiedSummary.totalImages} screenshot${lastVerifiedSummary.totalImages === 1 ? '' : 's'}. New pages & marks mirror live.`;
+        desc.textContent = `Synced ${lastVerifiedSummary.totalImages} screenshot${lastVerifiedSummary.totalImages === 1 ? '' : 's'}. Changes appear live on PC & phone.`;
       } else {
-        desc.textContent = 'Every new screenshot, page & mark mirrors live between linked tabs.';
+        desc.textContent = 'Every new screenshot, page & drawing syncs instantly across devices.';
       }
     } else if (state === 'syncing') {
-      title.textContent = 'Syncing screenshots & pages…';
-      desc.textContent = 'Transferring with hash check & automatic retries.';
+      title.textContent = 'Syncing workspace…';
+      desc.textContent = 'Loading screenshots & pages in parallel.';
     } else if (state === 'connecting') {
-      title.textContent = 'Connecting to your linked device…';
-      desc.textContent = error || 'Keep both your PC tab and phone tab open to link.';
+      title.textContent = 'Connecting to Firebase…';
+      desc.textContent = error || 'Reconnecting automatically in background.';
     } else if (state === 'offline') {
       title.textContent = queued > 0 ? `Offline · ${queued} change${queued === 1 ? '' : 's'} queued` : 'Offline — saved locally';
-      desc.textContent = error || 'Edits stay saved on this device and sync automatically when reconnected.';
+      desc.textContent = error || 'Edits save on this device and upload the instant you are back online.';
     } else if (state === 'error') {
-      title.textContent = 'Sync needs retry';
-      desc.textContent = error || 'Tap Verify 100% Sync or refresh code.';
+      title.textContent = 'Action needed';
+      desc.textContent = error || 'Tap Sync Now to retry.';
     } else {
-      title.textContent = 'Ready to link via QR';
-      desc.textContent = error || 'Scan QR with your phone camera or enter the 6-letter code.';
+      title.textContent = 'Sign in to sync live';
+      desc.textContent = `Sign in with ${ALLOWED_EMAIL} to sync everything across PC & phone.`;
     }
   }
 
   if (progWrap && progFill && progLabel) {
     if (state === 'syncing' && (progTotal > 0 || info?.progress?.label)) {
       progWrap.style.display = 'block';
-      const pct = progTotal > 0 ? Math.min(100, Math.round((progDone / progTotal) * 100)) : 25;
+      const pct = progTotal > 0 ? Math.min(100, Math.round((progDone / progTotal) * 100)) : 30;
       progFill.style.width = `${pct}%`;
       progLabel.textContent = info?.progress?.label || `${progDone} / ${progTotal} (${pct}%)`;
     } else {
       progWrap.style.display = 'none';
     }
   }
-
-  const pinStatus = $('pairPinStatusText');
-  const clearPinBtn = $('btnClearPairPin');
-  if (pinStatus) {
-    pinStatus.textContent = info?.hasPin ? 'PIN On' : 'Off';
-    pinStatus.classList.toggle('on', !!info?.hasPin);
-  }
-  if (clearPinBtn) {
-    clearPinBtn.style.display = info?.hasPin ? 'inline-flex' : 'none';
-  }
-
-  const disconnectBtn = $('btnDisconnectPair');
-  if (disconnectBtn) {
-    disconnectBtn.style.display = peerCount > 0 || info?.pairedHostCode ? 'inline-flex' : 'none';
-  }
-
-  const promptBox = $('pairPinPromptBox');
-  const promptLbl = $('pairPinPromptLabel');
-  if (promptBox) {
-    if (info?.pendingPin) {
-      promptBox.style.display = 'block';
-      if (promptLbl) {
-        promptLbl.textContent = `Enter the 4-digit PIN set on ${info.pendingPin.label || info.pendingPin.code || 'your PC'}`;
-      }
-    } else {
-      promptBox.style.display = 'none';
-      setPinPromptError('');
-    }
-  }
-
-  if ($('syncModal')?.classList.contains('open')) {
-    renderTrustedDevicesList(info);
-  }
 }
 
 function openSyncModal() {
-  const info = getSyncInfo();
-  updateSyncUI(info);
-  renderTrustedDevicesList(info);
+  updateSyncUI(getSyncInfo());
   $('syncModal').classList.add('open');
 }
 
@@ -949,44 +852,17 @@ function mergeRemoteDocElements(docId, elsMap) {
 }
 
 const syncCallbacks = {
-  onReady: (code) => {
-    renderPairDisplay(code);
-    if (_pendingUrlPairCode && !_autoPairedFromUrl) {
-      _autoPairedFromUrl = true;
-      const target = _pendingUrlPairCode;
-      _pendingUrlPairCode = '';
-      showToast(`Linking to ${target}…`);
-      connectToPairCode(target).then((res) => {
-        if (!res.ok && res.error) showToast(res.error, 'error');
-      });
-    }
-  },
   onStateChange: updateSyncUI,
-  onPeerConnected: ({ code, label }) => {
-    showToast(`Linked live with ${label || code} — syncing everything!`, 'success');
-    if ($('syncModal')?.classList.contains('open')) {
-      renderTrustedDevicesList(getSyncInfo());
+  onAuthChanged: (user) => {
+    updateAccountUI(user);
+    if (user) {
+      hideGoogleGate();
+    } else {
+      showGoogleGate();
     }
   },
-  onPinRequired: ({ code, label }) => {
-    setPinPromptError('');
-    openSyncModal();
-    setTimeout(() => $('pairPinPromptInput')?.focus(), 80);
-    showToast(`Enter 4-digit PIN set on ${label || code}`);
-  },
-  onAuthAccepted: () => {
-    setPinPromptError('');
-    const inp = $('pairPinPromptInput');
-    if (inp) inp.value = '';
-    showToast('PIN verified · live sync started!', 'success');
-  },
-  onPinError: (errMsg) => {
-    setPinPromptError(errMsg || 'Wrong 4-digit PIN');
-    const inp = $('pairPinPromptInput');
-    if (inp) {
-      inp.value = '';
-      inp.focus();
-    }
+  onAuthError: (msg) => {
+    showGoogleGate(msg);
   },
   buildLocalMergePayload,
   getLocalImageStatusList,
@@ -1705,10 +1581,10 @@ async function openDocument(id) {
   _restoreLastPageForDoc = hasSaved ? id : null;
   renderDocument();
   // Silently prioritize uncached screenshots of the opened document so they load first
-  if (hasActivePeers() && Array.isArray(doc.pages) && doc.pages.length > 0) {
+  if (hasActiveCloud() && Array.isArray(doc.pages) && doc.pages.length > 0) {
     const missing = doc.pages.filter((p) => !p.blankImage && !p.baseDataUrl);
     for (let i = Math.min(missing.length, 10) - 1; i >= 0; i--) {
-      prioritizePageImageP2P(doc.id, missing[i].id);
+      prioritizePageImageCloud(doc.id, missing[i].id);
     }
   }
   updateZoomLockUI();
@@ -2205,7 +2081,7 @@ function renderMobilePdfViewer(doc) {
           if (localIm.hash) pg.imageHash = localIm.hash;
           setMobilePageImage(pg.id, localIm.baseDataUrl);
         } else {
-          const requested = requestPageImageP2P(doc.id, pg.id);
+          const requested = requestPageImageCloud(doc.id, pg.id);
           if (!requested) sheet.classList.remove('loading');
         }
       });
@@ -2386,7 +2262,7 @@ function renderDocument() {
           if (localIm.hash) pg.imageHash = localIm.hash;
           pageInstances[pg.id]?.updatePageImage(localIm.baseDataUrl);
         } else {
-          requestPageImageP2P(doc.id, pg.id);
+          requestPageImageCloud(doc.id, pg.id);
         }
       });
     }
@@ -3368,7 +3244,7 @@ async function exportPDF() {
         if (localIm && localIm.baseDataUrl) {
           pg.baseDataUrl = localIm.baseDataUrl;
         } else {
-          requestPageImageP2P(doc.id, pg.id);
+          requestPageImageCloud(doc.id, pg.id);
         }
       }
       if (pg.baseDataUrl) {
@@ -3512,7 +3388,7 @@ function importBackup() {
       syncToolControlsUI();
       goHome();
       showToast(modeChoice === 'merge' ? 'Merged backup safely — syncing…' : 'Backup replaced — syncing…', 'success');
-      reconcileWithPeers().catch(() => {});
+      reconcileWithCloud().catch(() => {});
     } catch (e) {
       showToast('Import failed: ' + e.message, 'error');
     }
@@ -3563,109 +3439,41 @@ function bindUI() {
     if (e.target === $('syncModal')) closeSyncModal();
   };
 
-  $('btnRefreshPairCode').onclick = () => {
-    const nextCode = regenerateMyCode();
-    _lastQrUrl = '';
-    renderPairDisplay(nextCode);
-    showToast(`New QR code ready: ${nextCode}`, 'success');
-  };
-  $('btnCopyRoomLink').onclick = async () => {
-    const val = $('syncShareLink')?.value || '';
-    if (!val) {
-      showToast('Code still starting…', '');
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(val);
-      showToast('Pairing link copied', 'success');
-    } catch (_) {
-      $('syncShareLink').select();
-      showToast('Select and copy the link', '');
-    }
-  };
-
-  const handleManualConnect = async () => {
-    const inp = $('pairCodeInput');
-    const code = normalizePairCode(inp?.value || '');
-    if (code.length !== 6) {
-      showToast('Enter the 6-letter code shown on your PC', 'error');
-      return;
-    }
-    showToast(`Connecting to ${code}…`);
-    const res = await connectToPairCode(code);
+  const handleGoogleSignIn = async () => {
+    setGoogleGateError('');
+    const res = await signInWithGoogle();
     if (!res.ok) {
-      showToast(res.error || 'Waiting for PC tab to open…', 'error');
-    } else if (inp) {
-      inp.value = '';
+      setGoogleGateError(res.error || 'Could not sign in');
+      showToast(res.error || 'Could not sign in', 'error');
+    } else if (!res.redirecting) {
+      showToast('Signed in · syncing everything live!', 'success');
     }
   };
-  $('btnConnectPair').onclick = handleManualConnect;
-  $('pairCodeInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') handleManualConnect();
-  });
+  $('btnGateGoogleSignIn').onclick = handleGoogleSignIn;
+  $('btnModalGoogleSignIn').onclick = handleGoogleSignIn;
 
-  const handleSubmitPairPin = async () => {
-    const inp = $('pairPinPromptInput');
-    const pin = String(inp?.value || '').trim();
-    const res = await submitPairingPinResponse(pin);
-    if (!res.ok) {
-      setPinPromptError(res.error || 'Enter 4 digits');
-    } else {
-      setPinPromptError('');
-    }
-  };
-  $('btnSubmitPairPin').onclick = handleSubmitPairPin;
-  $('pairPinPromptInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') handleSubmitPairPin();
-  });
-  $('btnCancelPairPin').onclick = () => {
-    cancelPendingPin();
-    const inp = $('pairPinPromptInput');
-    if (inp) inp.value = '';
-    setPinPromptError('');
-  };
-
-  $('btnSavePairPin').onclick = async () => {
-    const inp = $('setPairPinInput');
-    const pin = String(inp?.value || '').trim();
-    if (!/^\d{4}$/.test(pin)) {
-      showToast('Enter exactly 4 digits', 'error');
-      return;
-    }
-    const res = await setPairingPin(pin);
-    if (res.ok) {
-      if (inp) inp.value = '';
-      showToast('Optional 4-digit Pairing PIN enabled', 'success');
-    } else {
-      showToast(res.error || 'Could not save PIN', 'error');
-    }
-  };
-  $('btnClearPairPin').onclick = async () => {
-    await setPairingPin('');
-    showToast('Pairing PIN removed (QR-only mode)', 'success');
-  };
-
-  $('btnDisconnectPair').onclick = async () => {
+  $('btnCloudSignOut').onclick = async () => {
     const ok = await confirmModal({
-      title: 'Disconnect linked device?',
-      message: 'Your saved screenshots stay safely on both devices. You can re-link anytime via QR or code.',
-      confirmText: 'Disconnect',
+      title: 'Sign out of Cloud Sync?',
+      message: 'Your saved files stay safely in Firebase. Sign in again anytime with Google.',
+      confirmText: 'Sign Out',
       danger: true,
     });
     if (!ok) return;
-    disconnectAllPeers();
-    showToast('Disconnected from linked device', 'success');
+    await signOutCloud();
+    showGoogleGate();
+    showToast('Signed out', 'success');
   };
 
   $('btnVerifySync').onclick = async () => {
-    if (!hasActivePeers()) {
-      showToast('Link your phone & PC first (keep both tabs open)', 'error');
+    if (!hasActiveCloud()) {
+      showToast('Sign in with Google first', 'error');
       return;
     }
-    showToast('Checking every screenshot & page…');
-    const summary = await reconcileWithPeers();
+    showToast('Syncing all documents & screenshots…');
+    const summary = await reconcileWithCloud();
     if (!summary) {
-      showToast('No linked peer online right now', 'error');
+      showToast('Sync busy or offline — retrying automatically', '');
     } else if (summary.failed > 0) {
       showToast(`Synced ${summary.downloaded + summary.uploaded}, ${summary.failed} pending retry`, 'error');
     } else {
@@ -4090,16 +3898,6 @@ function bindUI() {
   syncToolControlsUI();
   renderHome();
 
-  // Check if opened from a QR pairing link (?pair=XXXXXX)
-  const params = new URLSearchParams(window.location.search);
-  const urlPairCode = normalizePairCode(params.get('pair') || '');
-  if (urlPairCode.length === 6) {
-    _pendingUrlPairCode = urlPairCode;
-    const cleanUrl = new URL(window.location.href);
-    cleanUrl.searchParams.delete('pair');
-    window.history.replaceState({}, '', cleanUrl.toString());
-  }
-
-  // Open workspace directly (zero blocking lock wall) and start hardened P2P QR sync
-  await initP2PSync(syncCallbacks);
+  // Start Firebase Google Auth & instant Realtime Database sync
+  await initFirebaseSync(syncCallbacks);
 })();

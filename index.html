@@ -6,9 +6,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes,viewport-fit=cover"/>
   <meta name="theme-color" content="#0b0f17"/>
   <title>CODE BREAKER</title>
-  <meta name="description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, live QR sync, and PDF export."/>
+  <meta name="description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, instant Firebase cloud sync, and PDF export."/>
   <meta property="og:title" content="CODE BREAKER"/>
-  <meta property="og:description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, live QR sync, and PDF export."/>
+  <meta property="og:description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, instant Firebase cloud sync, and PDF export."/>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
@@ -25,9 +25,9 @@
         <span class="brandWordmark">CODE BREAKER</span>
       </div>
       <div class="headerRight">
-        <button id="homeSyncBtn" class="syncBtn" data-state="idle" type="button" title="Link Phone via QR">
+        <button id="homeSyncBtn" class="syncBtn" data-state="signed_out" type="button" title="Cloud Sync">
           <span class="syncDot"></span>
-          <span id="homeSyncLabel">Link Phone</span>
+          <span id="homeSyncLabel">Cloud Sync</span>
         </button>
         <button id="homeShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="homeThemeBtn" class="btn-ghost btn-icon" type="button" title="Toggle Theme"></button>
@@ -74,9 +74,9 @@
         <span class="brandWordmark" id="folderHeaderName">Folder</span>
       </div>
       <div class="headerRight">
-        <button id="folderSyncBtn" class="syncBtn" data-state="idle" type="button" title="Link Phone via QR">
+        <button id="folderSyncBtn" class="syncBtn" data-state="signed_out" type="button" title="Cloud Sync">
           <span class="syncDot"></span>
-          <span id="folderSyncLabel">Link Phone</span>
+          <span id="folderSyncLabel">Cloud Sync</span>
         </button>
         <button id="folderShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="folderThemeBtn" class="btn-ghost btn-icon" type="button" title="Toggle Theme"></button>
@@ -111,9 +111,9 @@
     <div class="topSpacer"></div>
     <span id="saveStatus"></span>
     <div class="topActions">
-      <button id="docSyncBtn" class="syncBtn only-desktop" data-state="idle" type="button" title="Link Phone via QR">
+      <button id="docSyncBtn" class="syncBtn only-desktop" data-state="signed_out" type="button" title="Cloud Sync">
         <span class="syncDot"></span>
-        <span id="docSyncLabel">Link Phone</span>
+        <span id="docSyncLabel">Cloud Sync</span>
       </button>
       <div class="zoomCluster">
         <button id="zoomOutBtn" type="button" title="Zoom out (Ctrl -)"></button>
@@ -270,19 +270,19 @@
   <button id="btnExitSingle" class="btn-ghost btn-icon" type="button" title="Exit presentation (Esc)"></button>
 </div>
 
-<!-- LINKED DEVICES & LIVE SYNC MODAL -->
+<!-- CLOUD SYNC & GOOGLE ACCOUNT MODAL -->
 <div id="syncModal" class="modalBackdrop">
   <div class="modalCard syncModalCard">
     <div class="modalHeader">
-      <h2>Linked Devices · Live Sync</h2>
+      <h2>Cloud Sync</h2>
       <button id="syncModalClose" class="btn-ghost btn-icon" type="button" aria-label="Close"></button>
     </div>
 
-    <div id="syncBanner" class="syncStatusBanner" data-state="idle">
+    <div id="syncBanner" class="syncStatusBanner" data-state="signed_out">
       <span class="syncDot"></span>
       <div class="syncBannerBody">
-        <div id="syncBannerTitle" class="syncStatusBannerTitle">Starting live QR sync…</div>
-        <div id="syncBannerDesc" class="syncStatusBannerDesc">Works directly on Vercel, GitHub Pages &amp; offline once synced.</div>
+        <div id="syncBannerTitle" class="syncStatusBannerTitle">Sign in to sync live</div>
+        <div id="syncBannerDesc" class="syncStatusBannerDesc">Every folder, document, page &amp; screenshot syncs instantly across PC and phone.</div>
         <div id="syncProgressWrap" class="syncProgressWrap" style="display:none">
           <div class="syncProgressTrack"><div id="syncProgressFill" class="syncProgressFill"></div></div>
           <div id="syncProgressLabel" class="syncProgressLabel"></div>
@@ -290,60 +290,48 @@
       </div>
     </div>
 
-    <!-- Inline 4-digit Pairing PIN prompt (shown only when connecting to a PIN-protected PC) -->
-    <div id="pairPinPromptBox" class="pairPinPromptBox" style="display:none">
-      <div id="pairPinPromptLabel" class="pairPinPromptLabel">Enter the 4-digit PIN set on your PC</div>
-      <div class="modalRow" style="margin-top:8px">
-        <input id="pairPinPromptInput" class="modalInput mono" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" aria-label="Enter PC 4-digit pairing PIN"/>
-        <button id="btnSubmitPairPin" class="btn-primary" type="button">Unlock</button>
-        <button id="btnCancelPairPin" type="button">Cancel</button>
+    <div id="cloudAccountRow" class="cloudAccountRow" style="display:none">
+      <div class="cloudAvatar" id="cloudAvatar">A</div>
+      <div class="cloudAccountMeta">
+        <div id="cloudUserName" class="cloudUserName">Account</div>
+        <div id="cloudUserEmail" class="cloudUserEmail">anasmemon2361@gmail.com</div>
       </div>
-      <div id="pairPinPromptError" class="pairPinPromptError" role="alert" style="display:none"></div>
+      <button id="btnCloudSignOut" type="button">Sign Out</button>
     </div>
 
-    <div class="qrPanel">
-      <div id="qrCodeBox" class="qrBoxWrap" aria-label="QR code to link phone"></div>
-      <div class="qrInfoCol">
-        <div class="qrHint">Scan this QR with your phone camera to merge both devices and mirror new screenshots live.</div>
-        <div class="pairCodeRow">
-          <span class="pairCodeLabel">Code</span>
-          <span id="myPairCode" class="pairCodeChip">------</span>
-          <button id="btnRefreshPairCode" class="btn-ghost btn-icon" type="button" title="Generate new QR code" aria-label="Generate new QR code"></button>
-        </div>
-        <div id="pairExpiryText" class="pairExpiryText">Keep both tabs open while transferring new screenshots.</div>
-        <div class="modalRow" style="margin-top:8px">
-          <input id="syncShareLink" class="modalInput mono" type="text" readonly aria-label="Pairing link"/>
-          <button id="btnCopyRoomLink" type="button"></button>
-        </div>
-      </div>
+    <div id="cloudSignedOutBox" class="cloudSignedOutBox">
+      <button id="btnModalGoogleSignIn" class="btn-primary googleBtn" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#fff" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/>
+        </svg>
+        <span>Sign in with Google</span>
+      </button>
+      <div class="cloudHintText">Restricted to <strong>anasmemon2361@gmail.com</strong></div>
     </div>
-
-    <div class="pairDivider"><span>Or connect to your PC</span></div>
-    <div class="modalRow">
-      <input id="pairCodeInput" class="modalInput mono" type="text" maxlength="6" placeholder="Enter 6-letter PC code" style="text-transform:uppercase;letter-spacing:0.12em" aria-label="6-letter PC code"/>
-      <button id="btnConnectPair" class="btn-primary" type="button">Connect</button>
-    </div>
-
-    <div class="pairDivider"><span>Linked &amp; trusted devices</span></div>
-    <div id="trustedDevicesList" class="devicesList"></div>
-
-    <details id="pairPinDetails" class="pinDetails">
-      <summary class="pinSummaryRow">
-        <span>Optional 4-digit Pairing PIN</span>
-        <span id="pairPinStatusText" class="pinStatusBadge">Off</span>
-      </summary>
-      <div class="pinHelpText">When enabled, any phone scanning this QR must enter your 4-digit PIN before data is exchanged.</div>
-      <div class="pinChangeForm">
-        <input id="setPairPinInput" class="modalInput mono" type="password" inputmode="numeric" maxlength="4" placeholder="Set 4-digit PIN" aria-label="Optional 4-digit pairing PIN"/>
-        <button id="btnSavePairPin" class="btn-primary" type="button">Save PIN</button>
-        <button id="btnClearPairPin" type="button" style="display:none">Remove</button>
-      </div>
-    </details>
 
     <div class="modalActions">
-      <button id="btnDisconnectPair" type="button" style="display:none">Disconnect</button>
-      <button id="btnVerifySync" class="btn-primary" type="button">Verify 100% Sync</button>
+      <button id="btnVerifySync" class="btn-primary" type="button">Sync Now</button>
     </div>
+  </div>
+</div>
+
+<!-- PRIVATE GOOGLE SIGN-IN GATE (Only anasmemon2361@gmail.com) -->
+<div id="googleGate" class="googleGate open" aria-hidden="false">
+  <div class="googleGateCard" role="dialog" aria-modal="true" aria-labelledby="googleGateTitle">
+    <div class="googleBrandRow">
+      <img class="brandLogo" src="imagess.jpg" alt="CODE BREAKER" width="34" height="34" onerror="this.style.display='none'"/>
+      <span class="googleBrandName">CODE BREAKER</span>
+    </div>
+    <h1 id="googleGateTitle" class="googleGateTitle">Sign in to sync your workspace</h1>
+    <p class="googleGateSub">Sign in once with your Google account to load every document &amp; screenshot instantly on PC and phone.</p>
+    <button id="btnGateGoogleSignIn" class="btn-primary googleBtn googleGateBtn" type="button">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#fff" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/>
+      </svg>
+      <span>Continue with Google</span>
+    </button>
+    <div id="googleGateError" class="googleGateError" role="alert" style="display:none"></div>
+    <div class="googleGateFoot">Private access · anasmemon2361@gmail.com only</div>
   </div>
 </div>
 
@@ -421,8 +409,6 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script type="module" src="./js/app.js"></script>
 </body>
 </html>

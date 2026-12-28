@@ -1,0 +1,1018 @@
+'use strict';
+
+// Fast Serverless Firebase Realtime Database Live Sync
+// Locked to a single Google account: anasmemon2361@gmail.com
+// Works natively on Vercel, GitHub Pages, AI Studio preview, Wi-Fi, and 4G/5G —
+// even when the PC is completely turned off.
+
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+  onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {
+  getDatabase,
+  ref,
+  get,
+  set,
+  remove,
+  update,
+  onValue,
+  onChildAdded,
+  onChildChanged,
+  onChildRemoved,
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
+import { getMeta, putMeta } from './storage.js';
+
+export const ALLOWED_EMAIL = 'anasmemon2361@gmail.com';
+
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyCInBv3nuNYblL_Yw7-rM2g-nlQ-9_EBW4',
+  authDomain: 'sync-app-7a7b8.firebaseapp.com',
+  databaseURL: 'https://sync-app-7a7b8-default-rtdb.firebaseio.com',
+  projectId: 'sync-app-7a7b8',
+  storageBucket: 'sync-app-7a7b8.firebasestorage.app',
+  messagingSenderId: '654073080180',
+  appId: '1:654073080180:web:67b010bf64541b4b4b6421',
+};
+
+const ROOT_PATH = 'users/owner';
+const OUTBOX_KEY = 'fb_outbox_v1';
+const TOMBSTONE_KEY = 'fb_tombstones_v1';
+const CLIENT_ID_KEY = 'fb_client_id_v1';
+
+const DOWNLOAD_CONCURRENCY = 6;
+const UPLOAD_CONCURRENCY = 4;
+const MAX_NODE_DATAURL_BYTES = 750 * 1024; // Compress above ~750KB for blazing 4G+ loads
+
+export let CLIENT_ID = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+let fbApp = null;
+let auth = null;
+let db = null;
+let googleProvider = null;
+
+let currentUser = null;
+let syncState = 'signed_out'; // signed_out | connecting | online | syncing | offline | error
+let lastError = '';
+let isConnected = false;
+let handlers = {};
+let _unsubscribers = [];
+let _listenersAttached = false;
+let _initialSynced = false;
+let _isSyncing = false;
+let _activeOps = 0;
+
+let progress = { done: 0, total: 0, label: '' };
+let lastVerifiedSummary = null;
+
+let outbox = new Map(); // dedupeKey -> mutation
+let tombstones = { folders: {}, docs: {}, pages: {} };
+let _persistOutboxTimer = null;
+let _persistTombstoneTimer = null;
+
+let _downloadQueue = []; // [{ docId, pageId, key, priority }]
+let _activeDownloads = new Set();
+let _uploadQueue = []; // [{ docId, pageId, key, width, height, updatedAt, dataUrl, priority }]
+let _activeUploads = new Set();
+let _dlWorkers = 0;
+let _ulWorkers = 0;
+let _stats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
+
+// ---------- Utilities ----------
+
+function safeKey(raw) {
+  return String(raw || '').replace(/[.$#[\]/]/g, '_');
+}
+
+function pageKey(docId, pageId) {
+  return `${safeKey(docId)}__${safeKey(pageId)}`;
+}
+
+function tombPageKey(docId, pageId) {
+  return `${docId}::${pageId}`;
+}
+
+function stripUndefined(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  if (Array.isArray(obj)) return obj.map(stripUndefined);
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) out[k] = stripUndefined(v);
+  }
+  return out;
+}
+
+export async function computeImageHash(dataUrl) {
+  if (!dataUrl) return '';
+  const sample = dataUrl.length > 65536
+    ? dataUrl.length + ':' + dataUrl.slice(0, 16384) + dataUrl.slice(Math.floor(dataUrl.length / 2), Math.floor(dataUrl.length / 2) + 8192) + dataUrl.slice(-16384)
+    : dataUrl;
+  if (window.crypto && window.crypto.subtle) {
+    const buf = new TextEncoder().encode(sample);
+    const digest = await window.crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  }
+  let h1 = 0xdeadbeef ^ sample.length;
+  let h2 = 0x41c6ce57 ^ sample.length;
+  for (let i = 0; i < sample.length; i++) {
+    const ch = sample.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+
+// Fast client-side resize/compress only for very large screenshots so every page loads in <5-10s
+async function compressForCloudIfNeeded(dataUrl) {
+  if (!dataUrl || dataUrl.length <= MAX_NODE_DATAURL_BYTES) return dataUrl;
+  if (!/^data:image\//i.test(dataUrl)) return dataUrl;
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1600;
+        let w = img.naturalWidth || img.width || 1200;
+        let h = img.naturalHeight || img.height || 1600;
+        if (w > maxDim || h > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        let q = 0.78;
+        let out = canvas.toDataURL('image/jpeg', q);
+        while (out.length > MAX_NODE_DATAURL_BYTES && q > 0.46) {
+          q -= 0.1;
+          out = canvas.toDataURL('image/jpeg', q);
+        }
+        resolve(out.length < dataUrl.length ? out : dataUrl);
+      } catch (_) {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+function normalizeFirebaseError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/unauthorized-domain') {
+    return `Add "${window.location.hostname}" in Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (code === 'auth/popup-closed-by-user') return 'Sign-in cancelled.';
+  if (code === 'auth/network-request-failed') return 'Network error — check internet connection.';
+  if (code === 'PERMISSION_DENIED' || /permission_denied/i.test(err?.message || '')) {
+    return 'Database Rules blocked access — publish the Realtime Database rules shown in chat.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Enable Google Sign-In in Firebase Console → Authentication → Sign-in method.';
+  }
+  return err?.message || 'Sync error — retry in a moment.';
+}
+
+// ---------- State & Persistence ----------
+
+export function hasActiveCloud() {
+  return !!(currentUser && isConnected && db);
+}
+
+export function getSyncInfo() {
+  let effectiveState = syncState;
+  if (!currentUser) {
+    effectiveState = syncState === 'error' ? 'error' : 'signed_out';
+  } else if (_isSyncing || _activeOps > 0 || _dlWorkers > 0 || _ulWorkers > 0) {
+    effectiveState = 'syncing';
+  } else if (!navigator.onLine) {
+    effectiveState = 'offline';
+  } else if (syncState !== 'error') {
+    effectiveState = isConnected ? 'online' : 'connecting';
+  }
+  return {
+    state: effectiveState,
+    error: lastError,
+    user: currentUser
+      ? {
+          email: currentUser.email || '',
+          displayName: currentUser.displayName || '',
+          photoURL: currentUser.photoURL || '',
+        }
+      : null,
+    allowedEmail: ALLOWED_EMAIL,
+    queuedCount: outbox.size,
+    progress: { ...progress },
+    lastVerifiedSummary,
+    connected: isConnected,
+  };
+}
+
+function setState(state, error = '') {
+  syncState = state;
+  lastError = error;
+  emitState();
+}
+
+function emitState() {
+  handlers.onStateChange?.(getSyncInfo());
+}
+
+async function loadPersistedMeta() {
+  const [savedClientId, savedOutbox, savedTombs] = await Promise.all([
+    getMeta(CLIENT_ID_KEY).catch(() => ''),
+    getMeta(OUTBOX_KEY).catch(() => []),
+    getMeta(TOMBSTONE_KEY).catch(() => null),
+  ]);
+  if (typeof savedClientId === 'string' && savedClientId.length > 3) {
+    CLIENT_ID = savedClientId;
+  } else {
+    putMeta(CLIENT_ID_KEY, CLIENT_ID).catch(() => {});
+  }
+  if (Array.isArray(savedOutbox)) {
+    outbox = new Map(savedOutbox.filter((e) => Array.isArray(e) && e.length === 2));
+  }
+  if (savedTombs && typeof savedTombs === 'object') {
+    tombstones = {
+      folders: savedTombs.folders || {},
+      docs: savedTombs.docs || {},
+      pages: savedTombs.pages || {},
+    };
+  }
+}
+
+function scheduleSaveOutbox() {
+  clearTimeout(_persistOutboxTimer);
+  _persistOutboxTimer = setTimeout(() => {
+    putMeta(OUTBOX_KEY, Array.from(outbox.entries())).catch(() => {});
+  }, 80);
+}
+
+function scheduleSaveTombstones() {
+  clearTimeout(_persistTombstoneTimer);
+  _persistTombstoneTimer = setTimeout(() => {
+    putMeta(TOMBSTONE_KEY, tombstones).catch(() => {});
+  }, 80);
+}
+
+export function getLocalTombstones() {
+  return tombstones;
+}
+
+export function mergeServerTombstones(remoteTombs) {
+  if (!remoteTombs || typeof remoteTombs !== 'object') return;
+  let changed = false;
+  for (const kind of ['folders', 'docs', 'pages']) {
+    const src = remoteTombs[kind] || {};
+    for (const [k, ts] of Object.entries(src)) {
+      const n = Number(ts) || 0;
+      if (n > (tombstones[kind][k] || 0)) {
+        tombstones[kind][k] = n;
+        changed = true;
+      }
+    }
+  }
+  if (changed) scheduleSaveTombstones();
+}
+
+// ---------- Progress Tracking ----------
+
+function updateProgress() {
+  const busy = _dlWorkers > 0 || _ulWorkers > 0 || _downloadQueue.length > 0 || _uploadQueue.length > 0;
+  if (busy && _stats.total > 0) {
+    const done = Math.min(_stats.done, _stats.total);
+    progress = {
+      done,
+      total: _stats.total,
+      label: `Syncing ${done} / ${_stats.total} screenshots`,
+    };
+  } else if (!busy) {
+    if (_stats.total > 0) {
+      const list = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
+      lastVerifiedSummary = {
+        at: Date.now(),
+        totalImages: list.filter((p) => !p.blankImage && p.hasLocalImage).length,
+        uploaded: _stats.uploaded,
+        downloaded: _stats.downloaded,
+        failed: _stats.failed,
+      };
+    }
+    _stats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
+    progress = { done: 0, total: 0, label: '' };
+  }
+  emitState();
+}
+
+// ---------- Parallel Download & Upload Pools (Fast <5-10s Load) ----------
+
+function enqueueDownload(docId, pageId, priority = false) {
+  if (!db || !currentUser) return false;
+  const k = pageKey(docId, pageId);
+  if (_activeDownloads.has(k)) return true;
+  const idx = _downloadQueue.findIndex((t) => t.key === k);
+  if (idx >= 0) {
+    if (priority && idx > 0) {
+      const [item] = _downloadQueue.splice(idx, 1);
+      _downloadQueue.unshift(item);
+    }
+    return true;
+  }
+  const task = { docId, pageId, key: k, priority: !!priority, retries: 0 };
+  if (priority) _downloadQueue.unshift(task);
+  else _downloadQueue.push(task);
+  _stats.total++;
+  updateProgress();
+  pumpDownloadPool();
+  return true;
+}
+
+function pumpDownloadPool() {
+  if (!db || !currentUser) return;
+  while (_dlWorkers < DOWNLOAD_CONCURRENCY && _downloadQueue.length > 0) {
+    const task = _downloadQueue.shift();
+    _dlWorkers++;
+    _activeDownloads.add(task.key);
+    (async () => {
+      try {
+        const snap = await get(ref(db, `${ROOT_PATH}/images/${task.key}`));
+        if (snap.exists()) {
+          const val = snap.val();
+          if (val && val.dataUrl) {
+            await handlers.onRemoteImagePut?.(
+              val.docId || task.docId,
+              val.pageId || task.pageId,
+              val.dataUrl,
+              val.width || 800,
+              val.height || 1131,
+              val.hash || ''
+            );
+            _stats.downloaded++;
+          }
+        }
+        _stats.done++;
+      } catch (err) {
+        if (task.retries < 2 && currentUser && navigator.onLine) {
+          task.retries++;
+          _downloadQueue.push(task);
+        } else {
+          _stats.failed++;
+          _stats.done++;
+          if (/permission_denied/i.test(err?.message || '')) {
+            setState('error', normalizeFirebaseError(err));
+          }
+        }
+      } finally {
+        _activeDownloads.delete(task.key);
+        _dlWorkers--;
+        updateProgress();
+        if (_downloadQueue.length > 0) pumpDownloadPool();
+      }
+    })();
+  }
+}
+
+function enqueueUpload(docId, pageId, width, height, updatedAt, dataUrl = null, priority = false) {
+  if (!db || !currentUser) return;
+  const k = pageKey(docId, pageId);
+  if (_activeUploads.has(k)) return;
+  const idx = _uploadQueue.findIndex((t) => t.key === k);
+  if (idx >= 0) {
+    if (dataUrl) _uploadQueue[idx].dataUrl = dataUrl;
+    if (priority && idx > 0) {
+      const [item] = _uploadQueue.splice(idx, 1);
+      _uploadQueue.unshift(item);
+    }
+    return;
+  }
+  const task = {
+    docId,
+    pageId,
+    key: k,
+    width: width || 800,
+    height: height || 1131,
+    updatedAt: updatedAt || Date.now(),
+    dataUrl,
+    priority: !!priority,
+    retries: 0,
+  };
+  if (priority) _uploadQueue.unshift(task);
+  else _uploadQueue.push(task);
+  _stats.total++;
+  updateProgress();
+  pumpUploadPool();
+}
+
+function pumpUploadPool() {
+  if (!db || !currentUser) return;
+  while (_ulWorkers < UPLOAD_CONCURRENCY && _uploadQueue.length > 0) {
+    const task = _uploadQueue.shift();
+    _ulWorkers++;
+    _activeUploads.add(task.key);
+    (async () => {
+      try {
+        const rawUrl = task.dataUrl || (await handlers.getLocalImageDataUrl?.(task.docId, task.pageId));
+        if (!rawUrl) {
+          _stats.done++;
+          return;
+        }
+        const finalUrl = await compressForCloudIfNeeded(rawUrl);
+        const hash = await computeImageHash(finalUrl);
+        const payload = {
+          docId: task.docId,
+          pageId: task.pageId,
+          dataUrl: finalUrl,
+          width: task.width || 800,
+          height: task.height || 1131,
+          hash,
+          updatedAt: task.updatedAt || Date.now(),
+          _by: CLIENT_ID,
+        };
+        const indexMeta = {
+          docId: task.docId,
+          pageId: task.pageId,
+          width: task.width || 800,
+          height: task.height || 1131,
+          hash,
+          size: finalUrl.length,
+          updatedAt: payload.updatedAt,
+          _by: CLIENT_ID,
+        };
+        await set(ref(db, `${ROOT_PATH}/images/${task.key}`), payload);
+        await set(ref(db, `${ROOT_PATH}/imageIndex/${task.key}`), indexMeta);
+        handlers.onLocalImageHashUpdated?.(task.docId, task.pageId, hash);
+        outbox.delete(`img:${task.key}`);
+        scheduleSaveOutbox();
+        _stats.uploaded++;
+        _stats.done++;
+      } catch (err) {
+        if (task.retries < 2 && currentUser && navigator.onLine) {
+          task.retries++;
+          _uploadQueue.push(task);
+        } else {
+          _stats.failed++;
+          _stats.done++;
+          setState('error', normalizeFirebaseError(err));
+        }
+      } finally {
+        _activeUploads.delete(task.key);
+        _ulWorkers--;
+        updateProgress();
+        if (_uploadQueue.length > 0) pumpUploadPool();
+      }
+    })();
+  }
+}
+
+// ---------- Initial Fast Parallel Load & Merge ----------
+
+function detachListeners() {
+  while (_unsubscribers.length > 0) {
+    const fn = _unsubscribers.pop();
+    try { fn(); } catch (_) {}
+  }
+  _listenersAttached = false;
+  _initialSynced = false;
+}
+
+function attachRealtimeListeners() {
+  if (_listenersAttached || !db || !currentUser) return;
+  _listenersAttached = true;
+
+  // Connection state watcher
+  const unsubConn = onValue(ref(db, '.info/connected'), (snap) => {
+    isConnected = !!snap.val();
+    if (isConnected) {
+      setState('online');
+      flushOutbox();
+      if (_downloadQueue.length > 0) pumpDownloadPool();
+      if (_uploadQueue.length > 0) pumpUploadPool();
+    } else if (currentUser) {
+      setState(navigator.onLine ? 'connecting' : 'offline');
+    }
+  });
+  _unsubscribers.push(unsubConn);
+
+  // Live folders
+  const fRef = ref(db, `${ROOT_PATH}/folders`);
+  _unsubscribers.push(
+    onChildAdded(fRef, (snap) => {
+      if (!_initialSynced) return;
+      const v = snap.val();
+      if (v && v._by !== CLIENT_ID) handlers.onRemoteFolderPut?.(v);
+    }),
+    onChildChanged(fRef, (snap) => {
+      const v = snap.val();
+      if (v && v._by !== CLIENT_ID) handlers.onRemoteFolderPut?.(v);
+    }),
+    onChildRemoved(fRef, (snap) => {
+      if (!_initialSynced) return;
+      handlers.onRemoteFolderDel?.(snap.key);
+    })
+  );
+
+  // Live docs
+  const dRef = ref(db, `${ROOT_PATH}/docs`);
+  _unsubscribers.push(
+    onChildAdded(dRef, (snap) => {
+      if (!_initialSynced) return;
+      const v = snap.val();
+      if (v && v._by !== CLIENT_ID) handlers.onRemoteDocPut?.(v);
+    }),
+    onChildChanged(dRef, (snap) => {
+      const v = snap.val();
+      if (v && v._by !== CLIENT_ID) handlers.onRemoteDocPut?.(v);
+    }),
+    onChildRemoved(dRef, (snap) => {
+      if (!_initialSynced) return;
+      handlers.onRemoteDocDel?.(snap.key);
+    })
+  );
+
+  // Live pages metadata
+  const pRef = ref(db, `${ROOT_PATH}/pages`);
+  _unsubscribers.push(
+    onChildAdded(pRef, (snap) => {
+      if (!_initialSynced) return;
+      const v = snap.val();
+      if (v && v.docId && v.id && v._by !== CLIENT_ID) handlers.onRemotePagePut?.(v.docId, v);
+    }),
+    onChildChanged(pRef, (snap) => {
+      const v = snap.val();
+      if (v && v.docId && v.id && v._by !== CLIENT_ID) handlers.onRemotePagePut?.(v.docId, v);
+    }),
+    onChildRemoved(pRef, (snap) => {
+      if (!_initialSynced) return;
+      const v = snap.val();
+      if (v && v.docId && v.id) handlers.onRemotePageDel?.(v.docId, v.id);
+    })
+  );
+
+  // Live annotations
+  const elRef = ref(db, `${ROOT_PATH}/elements`);
+  _unsubscribers.push(
+    onChildAdded(elRef, (snap) => {
+      if (!_initialSynced) return;
+      const v = snap.val();
+      if (v && v.docId && v.pageId && v._by !== CLIENT_ID) {
+        handlers.onRemoteElementsPut?.(v.docId, v.pageId, v.items || [], v.updatedAt || Date.now());
+      }
+    }),
+    onChildChanged(elRef, (snap) => {
+      const v = snap.val();
+      if (v && v.docId && v.pageId && v._by !== CLIENT_ID) {
+        handlers.onRemoteElementsPut?.(v.docId, v.pageId, v.items || [], v.updatedAt || Date.now());
+      }
+    })
+  );
+
+  // Live image index -> immediately pulls any new/updated screenshot in background!
+  const imgIdxRef = ref(db, `${ROOT_PATH}/imageIndex`);
+  const onIdx = (snap) => {
+    if (!_initialSynced) return;
+    const v = snap.val();
+    if (!v || !v.docId || !v.pageId || v._by === CLIENT_ID) return;
+    const localList = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
+    const lp = localList.find((x) => x.docId === v.docId && x.pageId === v.pageId);
+    if (!lp || !lp.hasLocalImage || (v.hash && lp.imageHash && v.hash !== lp.imageHash)) {
+      enqueueDownload(v.docId, v.pageId, true);
+    }
+  };
+  _unsubscribers.push(onChildAdded(imgIdxRef, onIdx), onChildChanged(imgIdxRef, onIdx));
+}
+
+export async function reconcileWithCloud() {
+  if (!db || !currentUser) return null;
+  if (_isSyncing) return lastVerifiedSummary;
+  _isSyncing = true;
+  progress = { done: 0, total: 0, label: 'Loading workspace…' };
+  emitState();
+
+  try {
+    await flushOutbox();
+
+    // Parallel single-shot fetch of lightweight metadata trees (no full image blobs yet!)
+    const [foldersSnap, docsSnap, pagesSnap, elsSnap, imgIdxSnap, tombsSnap] = await Promise.all([
+      get(ref(db, `${ROOT_PATH}/folders`)),
+      get(ref(db, `${ROOT_PATH}/docs`)),
+      get(ref(db, `${ROOT_PATH}/pages`)),
+      get(ref(db, `${ROOT_PATH}/elements`)),
+      get(ref(db, `${ROOT_PATH}/imageIndex`)),
+      get(ref(db, `${ROOT_PATH}/tombstones`)),
+    ]);
+
+    const rFoldersObj = foldersSnap.val() || {};
+    const rDocsObj = docsSnap.val() || {};
+    const rPagesObj = pagesSnap.val() || {};
+    const rElsObj = elsSnap.val() || {};
+    const rImgIdxObj = imgIdxSnap.val() || {};
+    const rTombs = tombsSnap.val() || { folders: {}, docs: {}, pages: {} };
+
+    mergeServerTombstones(rTombs);
+
+    // 1. Instantly hydrate all remote metadata into local app (< 1s!)
+    await handlers.applyRemoteManifest?.({
+      folders: Object.values(rFoldersObj),
+      docs: Object.values(rDocsObj),
+      pages: Object.values(rPagesObj),
+      elements: Object.values(rElsObj),
+      tombstones,
+    });
+
+    // 2. Batch-upload any local metadata missing or newer than cloud in ONE round-trip
+    const localSnap = handlers.buildLocalMergePayload ? handlers.buildLocalMergePayload() : {};
+    const patch = {};
+    let hasPatch = false;
+
+    for (const f of localSnap.folders || []) {
+      const k = safeKey(f.id);
+      const rf = rFoldersObj[k];
+      if (!rf || (f.updatedAt || 0) > (rf.updatedAt || 0)) {
+        patch[`folders/${k}`] = stripUndefined({ ...f, _by: CLIENT_ID });
+        hasPatch = true;
+      }
+    }
+    for (const d of localSnap.docs || []) {
+      const k = safeKey(d.id);
+      const rd = rDocsObj[k];
+      if (!rd || (d.updatedAt || 0) > (rd.updatedAt || 0)) {
+        patch[`docs/${k}`] = stripUndefined({ ...d, _by: CLIENT_ID });
+        hasPatch = true;
+      }
+    }
+    for (const p of localSnap.pages || []) {
+      const k = pageKey(p.docId, p.id);
+      const rp = rPagesObj[k];
+      if (!rp || (p.updatedAt || 0) > (rp.updatedAt || 0)) {
+        patch[`pages/${k}`] = stripUndefined({ ...p, _by: CLIENT_ID });
+        hasPatch = true;
+      }
+    }
+    for (const em of localSnap.elements || []) {
+      const k = pageKey(em.docId, em.pageId);
+      const re = rElsObj[k];
+      if (!re || (em.updatedAt || 0) > (re.updatedAt || 0)) {
+        patch[`elements/${k}`] = stripUndefined({ ...em, _by: CLIENT_ID });
+        hasPatch = true;
+      }
+    }
+    if (hasPatch) {
+      await update(ref(db, ROOT_PATH), patch);
+    }
+
+    // 3. Diff imageIndex both ways -> parallel download & upload pools
+    const localImgs = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
+    const localImgMap = new Map(localImgs.map((x) => [pageKey(x.docId, x.pageId), x]));
+    const remoteImgKeys = new Set();
+
+    for (const [k, rm] of Object.entries(rImgIdxObj)) {
+      if (!rm || !rm.docId || !rm.pageId) continue;
+      remoteImgKeys.add(k);
+      const lp = localImgMap.get(k);
+      if (!lp || !lp.hasLocalImage || (rm.hash && lp.imageHash && rm.hash !== lp.imageHash)) {
+        enqueueDownload(rm.docId, rm.pageId, false);
+      }
+    }
+    for (const lp of localImgs) {
+      if (lp.blankImage || !lp.hasLocalImage) continue;
+      const k = pageKey(lp.docId, lp.pageId);
+      if (!remoteImgKeys.has(k)) {
+        enqueueUpload(lp.docId, lp.pageId, lp.width, lp.height, lp.updatedAt, null, false);
+      }
+    }
+
+    _initialSynced = true;
+    attachRealtimeListeners();
+    setState(isConnected || navigator.onLine ? 'online' : 'offline');
+
+    if (_downloadQueue.length === 0 && _uploadQueue.length === 0 && _dlWorkers === 0 && _ulWorkers === 0) {
+      lastVerifiedSummary = {
+        at: Date.now(),
+        totalImages: localImgs.filter((p) => !p.blankImage && p.hasLocalImage).length,
+        uploaded: 0,
+        downloaded: 0,
+        failed: 0,
+      };
+      emitState();
+    }
+    return lastVerifiedSummary;
+  } catch (err) {
+    setState('error', normalizeFirebaseError(err));
+    return null;
+  } finally {
+    _isSyncing = false;
+    emitState();
+  }
+}
+
+// ---------- Auth & Init ----------
+
+export async function initFirebaseSync(callbacks = {}) {
+  handlers = callbacks || {};
+  await loadPersistedMeta();
+
+  fbApp = initializeApp(FIREBASE_CONFIG);
+  auth = getAuth(fbApp);
+  db = getDatabase(fbApp);
+  googleProvider = new GoogleAuthProvider();
+  googleProvider.setCustomParameters({
+    login_hint: ALLOWED_EMAIL,
+    prompt: 'select_account',
+  });
+
+  await setPersistence(auth, browserLocalPersistence).catch(() => {});
+
+  // Complete mobile redirect sign-in if returning from Google OAuth
+  getRedirectResult(auth).catch((err) => {
+    if (err && err.code !== 'auth/no-auth-event') {
+      setState('error', normalizeFirebaseError(err));
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (currentUser) {
+      flushOutbox();
+      reconcileWithCloud().catch(() => {});
+    }
+  });
+  window.addEventListener('offline', () => {
+    if (currentUser) setState('offline', 'Offline — changes saved locally & queued.');
+  });
+
+  onAuthStateChanged(auth, async (user) => {
+    detachListeners();
+    if (!user) {
+      currentUser = null;
+      isConnected = false;
+      setState('signed_out');
+      handlers.onAuthChanged?.(null);
+      return;
+    }
+
+    const email = String(user.email || '').trim().toLowerCase();
+    if (email !== ALLOWED_EMAIL) {
+      await signOut(auth).catch(() => {});
+      currentUser = null;
+      isConnected = false;
+      const msg = `Access denied for ${email}. Sign in with ${ALLOWED_EMAIL}.`;
+      setState('error', msg);
+      handlers.onAuthError?.(msg);
+      handlers.onAuthChanged?.(null);
+      return;
+    }
+
+    currentUser = user;
+    isConnected = navigator.onLine;
+    setState('syncing');
+    handlers.onAuthChanged?.(user);
+    await reconcileWithCloud();
+  });
+}
+
+export async function signInWithGoogle() {
+  if (!auth || !googleProvider) return { ok: false, error: 'Firebase still initializing' };
+  try {
+    const res = await signInWithPopup(auth, googleProvider);
+    const email = String(res.user?.email || '').trim().toLowerCase();
+    if (email !== ALLOWED_EMAIL) {
+      await signOut(auth).catch(() => {});
+      const msg = `Only ${ALLOWED_EMAIL} is allowed.`;
+      setState('error', msg);
+      return { ok: false, error: msg };
+    }
+    return { ok: true, user: res.user };
+  } catch (err) {
+    if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') {
+      try {
+        await signInWithRedirect(auth, googleProvider);
+        return { ok: true, redirecting: true };
+      } catch (redirErr) {
+        const msg = normalizeFirebaseError(redirErr);
+        setState('error', msg);
+        return { ok: false, error: msg };
+      }
+    }
+    const msg = normalizeFirebaseError(err);
+    setState('error', msg);
+    return { ok: false, error: msg };
+  }
+}
+
+export async function signOutCloud() {
+  detachListeners();
+  _downloadQueue = [];
+  _uploadQueue = [];
+  if (auth) await signOut(auth).catch(() => {});
+  currentUser = null;
+  isConnected = false;
+  setState('signed_out');
+}
+
+// ---------- Offline Outbox & Live Mutations ----------
+
+function enqueueMutation(key, action) {
+  outbox.set(key, action);
+  scheduleSaveOutbox();
+  emitState();
+  flushOutbox();
+}
+
+async function flushOutbox() {
+  if (!db || !currentUser || outbox.size === 0 || !navigator.onLine) return;
+  const entries = Array.from(outbox.entries());
+  const metaPatch = {};
+  const metaKeys = [];
+
+  for (const [key, action] of entries) {
+    if (action.type === 'image:put') {
+      enqueueUpload(action.docId, action.pageId, action.width, action.height, action.updatedAt, null, true);
+      outbox.delete(key);
+      scheduleSaveOutbox();
+      continue;
+    }
+    switch (action.type) {
+      case 'folder:put':
+        metaPatch[`folders/${safeKey(action.folder.id)}`] = stripUndefined({ ...action.folder, _by: CLIENT_ID });
+        metaKeys.push(key);
+        break;
+      case 'folder:del':
+        metaPatch[`folders/${safeKey(action.folderId)}`] = null;
+        metaPatch[`tombstones/folders/${safeKey(action.folderId)}`] = action.deletedAt;
+        metaKeys.push(key);
+        break;
+      case 'doc:put':
+        metaPatch[`docs/${safeKey(action.docMeta.id)}`] = stripUndefined({ ...action.docMeta, _by: CLIENT_ID });
+        metaKeys.push(key);
+        break;
+      case 'doc:del':
+        metaPatch[`docs/${safeKey(action.docId)}`] = null;
+        metaPatch[`tombstones/docs/${safeKey(action.docId)}`] = action.deletedAt;
+        metaKeys.push(key);
+        break;
+      case 'page:put':
+        metaPatch[`pages/${pageKey(action.docId, action.pageMeta.id)}`] = stripUndefined({
+          ...action.pageMeta,
+          docId: action.docId,
+          _by: CLIENT_ID,
+        });
+        metaKeys.push(key);
+        break;
+      case 'page:del': {
+        const pk = pageKey(action.docId, action.pageId);
+        metaPatch[`pages/${pk}`] = null;
+        metaPatch[`elements/${pk}`] = null;
+        metaPatch[`images/${pk}`] = null;
+        metaPatch[`imageIndex/${pk}`] = null;
+        metaPatch[`tombstones/pages/${safeKey(tombPageKey(action.docId, action.pageId))}`] = action.deletedAt;
+        metaKeys.push(key);
+        break;
+      }
+      case 'elements:put':
+        metaPatch[`elements/${pageKey(action.docId, action.pageId)}`] = stripUndefined({
+          docId: action.docId,
+          pageId: action.pageId,
+          items: action.items || [],
+          updatedAt: action.updatedAt || Date.now(),
+          _by: CLIENT_ID,
+        });
+        metaKeys.push(key);
+        break;
+      default:
+        outbox.delete(key);
+        break;
+    }
+  }
+
+  if (metaKeys.length > 0) {
+    _activeOps++;
+    emitState();
+    try {
+      await update(ref(db, ROOT_PATH), metaPatch);
+      for (const k of metaKeys) outbox.delete(k);
+      scheduleSaveOutbox();
+    } catch (err) {
+      if (/permission_denied/i.test(err?.message || '')) {
+        setState('error', normalizeFirebaseError(err));
+      }
+    } finally {
+      _activeOps = Math.max(0, _activeOps - 1);
+      emitState();
+    }
+  }
+}
+
+export function pushFolder(folder) {
+  if (!folder || !folder.id) return;
+  const clean = { id: folder.id, name: folder.name, createdAt: folder.createdAt || Date.now(), updatedAt: folder.updatedAt || Date.now() };
+  delete tombstones.folders[clean.id];
+  scheduleSaveTombstones();
+  enqueueMutation(`folder:${clean.id}`, { type: 'folder:put', folder: clean });
+}
+
+export function deleteFolderRemote(folderId) {
+  if (!folderId) return;
+  const deletedAt = Date.now();
+  tombstones.folders[folderId] = deletedAt;
+  scheduleSaveTombstones();
+  enqueueMutation(`folder:${folderId}`, { type: 'folder:del', folderId, deletedAt });
+}
+
+export function pushDocMeta(docMeta) {
+  if (!docMeta || !docMeta.id) return;
+  const clean = {
+    id: docMeta.id,
+    name: docMeta.name,
+    folderId: docMeta.folderId || null,
+    createdAt: docMeta.createdAt || Date.now(),
+    updatedAt: docMeta.updatedAt || Date.now(),
+    zoom: docMeta.zoom || 1,
+    zoomLocked: !!docMeta.zoomLocked,
+    pageOrder: Array.isArray(docMeta.pageOrder) ? docMeta.pageOrder : [],
+  };
+  delete tombstones.docs[clean.id];
+  scheduleSaveTombstones();
+  enqueueMutation(`doc:${clean.id}`, { type: 'doc:put', docMeta: clean });
+}
+
+export function deleteDocRemote(docId) {
+  if (!docId) return;
+  const deletedAt = Date.now();
+  tombstones.docs[docId] = deletedAt;
+  scheduleSaveTombstones();
+  enqueueMutation(`doc:${docId}`, { type: 'doc:del', docId, deletedAt });
+}
+
+export function pushPageMeta(docId, pageMeta) {
+  if (!docId || !pageMeta || !pageMeta.id) return;
+  const k = tombPageKey(docId, pageMeta.id);
+  const clean = {
+    id: pageMeta.id,
+    width: pageMeta.width || 800,
+    height: pageMeta.height || 1131,
+    blankImage: !!pageMeta.blankImage,
+    annotationsHidden: !!pageMeta.annotationsHidden,
+    starred: !!pageMeta.starred,
+    tag: pageMeta.tag || '',
+    pageElement: pageMeta.pageElement || null,
+    updatedAt: pageMeta.updatedAt || Date.now(),
+  };
+  delete tombstones.pages[k];
+  scheduleSaveTombstones();
+  enqueueMutation(`page:${k}`, { type: 'page:put', docId, pageMeta: clean });
+}
+
+export function deletePageRemote(docId, pageId) {
+  if (!docId || !pageId) return;
+  const k = tombPageKey(docId, pageId);
+  const deletedAt = Date.now();
+  tombstones.pages[k] = deletedAt;
+  scheduleSaveTombstones();
+  outbox.delete(`img:${pageKey(docId, pageId)}`);
+  outbox.delete(`els:${k}`);
+  enqueueMutation(`page:${k}`, { type: 'page:del', docId, pageId, deletedAt });
+}
+
+export function pushPageElements(docId, pageId, elements, updatedAt = Date.now()) {
+  if (!docId || !pageId) return;
+  const clean = (elements || []).map((el) => {
+    const c = { ...el };
+    delete c._img;
+    return c;
+  });
+  enqueueMutation(`els:${tombPageKey(docId, pageId)}`, { type: 'elements:put', docId, pageId, items: clean, updatedAt });
+}
+
+export function pushPageImage(docId, pageId, baseDataUrl, width, height, updatedAt = Date.now()) {
+  if (!docId || !pageId || !baseDataUrl) return;
+  if (db && currentUser && navigator.onLine) {
+    enqueueUpload(docId, pageId, width, height, updatedAt, baseDataUrl, true);
+  } else {
+    enqueueMutation(`img:${pageKey(docId, pageId)}`, {
+      type: 'image:put',
+      docId,
+      pageId,
+      width: width || 800,
+      height: height || 1131,
+      updatedAt,
+    });
+  }
+}
+
+export function requestPageImageCloud(docId, pageId, priority = true) {
+  return enqueueDownload(docId, pageId, priority);
+}
+
+export function prioritizePageImageCloud(docId, pageId) {
+  return enqueueDownload(docId, pageId, true);
+}

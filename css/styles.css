@@ -1752,6 +1752,149 @@ body.single-page.view-only #presentationBadge {
   background: var(--warning);
   animation: pulseDot 1.2s ease-in-out infinite;
 }
+.syncStatusBanner[data-state="signed_out"] .syncDot {
+  background: var(--text-dim);
+}
+
+/* Google Account Row & Sign-In Gate */
+.cloudAccountRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+}
+.cloudAvatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.cloudAvatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cloudAccountMeta {
+  flex: 1;
+  min-width: 0;
+}
+.cloudUserName {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cloudUserEmail {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cloudSignedOutBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+}
+.googleBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 20px;
+  font-weight: 600;
+}
+.cloudHintText {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.googleGate {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: var(--bg);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.googleGate.open {
+  display: flex;
+}
+.googleGateCard {
+  width: 100%;
+  max-width: 390px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 32px 26px 26px;
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+}
+.googleBrandRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.googleBrandName {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+.googleGateTitle {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.googleGateSub {
+  margin-top: 8px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.googleGateBtn {
+  width: 100%;
+  margin-top: 22px;
+  min-height: 48px;
+  font-size: 14.5px;
+}
+.googleGateError {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(244, 63, 94, 0.35);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+}
+.googleGateFoot {
+  margin-top: 18px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
 
 /* Shortcuts Grid */
 .shortcutsGrid {
