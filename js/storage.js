@@ -192,31 +192,44 @@ export async function loadAllLocal() {
 
   const hydratedDocs = (docs || []).map((doc) => {
     const order = Array.isArray(doc.pageOrder) ? doc.pageOrder : [];
-    const hydratedPages = order
-      .map((pid) => {
-        const k = pageKey(doc.id, pid);
-        const pm = pageMap.get(k);
-        if (!pm) return null;
-        const im = imgMap.get(k);
-        return {
-          id: pm.id,
-          width: pm.width || (im && im.width) || 800,
-          height: pm.height || (im && im.height) || 1131,
-          blankImage: !!pm.blankImage,
-          annotationsHidden: !!pm.annotationsHidden,
-          starred: !!pm.starred,
-          tag: pm.tag || '',
-          pageElement: pm.pageElement || null,
-          updatedAt: pm.updatedAt || 0,
-          elementsUpdatedAt: elTsMap.get(k) || pm.updatedAt || 0,
-          elements: elMap.get(k) || [],
-          baseDataUrl: im ? im.baseDataUrl : null,
-          imageHash: im ? im.hash || '' : '',
-        };
-      })
-      .filter(Boolean);
+    const seen = new Set();
+    const hydrateOne = (pm) => {
+      const k = pageKey(doc.id, pm.id);
+      const im = imgMap.get(k);
+      return {
+        id: pm.id,
+        width: pm.width || (im && im.width) || 800,
+        height: pm.height || (im && im.height) || 1131,
+        blankImage: !!pm.blankImage,
+        annotationsHidden: !!pm.annotationsHidden,
+        starred: !!pm.starred,
+        tag: pm.tag || '',
+        pageElement: pm.pageElement || null,
+        updatedAt: pm.updatedAt || 0,
+        elementsUpdatedAt: elTsMap.get(k) || pm.updatedAt || 0,
+        elements: elMap.get(k) || [],
+        baseDataUrl: im ? im.baseDataUrl : null,
+        imageHash: im ? im.hash || '' : '',
+      };
+    };
+    const hydratedPages = [];
+    for (const pid of order) {
+      if (seen.has(pid)) continue;
+      const pm = pageMap.get(pageKey(doc.id, pid));
+      if (!pm) continue;
+      seen.add(pid);
+      hydratedPages.push(hydrateOne(pm));
+    }
+    // Recover any pages stored for this doc that arrived out-of-order before doc.pageOrder updated
+    for (const pm of pages || []) {
+      if (pm && pm.docId === doc.id && !seen.has(pm.id)) {
+        seen.add(pm.id);
+        hydratedPages.push(hydrateOne(pm));
+      }
+    }
     return {
       ...doc,
+      pageOrder: hydratedPages.map((p) => p.id),
       pages: hydratedPages,
     };
   });

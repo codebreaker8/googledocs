@@ -16,10 +16,13 @@ const PEER_PREFIX = 'cb-sync-v3-';
 const CHUNK_SIZE = 24 * 1024;
 const BUFFER_HIGH_WATER = 256 * 1024;
 const IMG_ACK_TIMEOUT_MS = 18000;
+const DOWNLOAD_TIMEOUT_MS = 15000;
+const MAX_IMG_RETRIES = 3;
+const STALE_TRANSFER_MS = 60000;
 const HEARTBEAT_MS = 10000;
 const STALE_PEER_MS = 32000;
 const MIN_RECONNECT_MS = 1200;
-const MAX_RECONNECT_MS = 15000;
+const MAX_RECONNECT_MS = 12000;
 
 const HOST_CODE_KEY = 'p2p_hostCode_v2';
 const PAIRED_CODE_KEY = 'p2p_pairedHostCode_v2';
@@ -29,13 +32,36 @@ const OUTBOX_KEY = 'p2p_outbox_v2';
 const TOMBSTONE_KEY = 'p2p_tombstones_v2';
 const TRUSTED_PEERS_KEY = 'p2p_trustedPeers_v2';
 
+// Multi-protocol STUN + OpenRelay TURN (UDP 80/443, TCP 443, TLS 443)
+// Required so phone on 4G/5G carrier-grade NAT connects reliably to PC on Wi-Fi.
 const ICE_CONFIG = {
+  iceCandidatePoolSize: 10,
+  iceTransportPolicy: 'all',
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
-    { urls: 'stun:stun2.l.google.com:19302' },
-    { urls: 'stun:stun3.l.google.com:19302' },
     { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:openrelay.metered.ca:80' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
   ],
 };
 
@@ -55,9 +81,10 @@ let handlers = {};
 let connections = new Map(); // peerId -> { conn, code, label, authed, lastPong, isOutgoing }
 let trustedAuthSessions = new Set(); // peerIds verified via PIN handshake (or open if no PIN)
 let pendingChallenges = new Map(); // peerId -> nonce
-let incomingTransfers = new Map(); // txId -> { meta, parts, received, total, conn }
+let incomingTransfers = new Map(); // txId -> { kind, meta, parts, received, total, updatedAt }
 let pendingImgAcks = new Map(); // txId -> { resolve, reject, timer }
-let activeImageTransfers = new Set(); // docId::pageId currently in flight
+let activeUploadKeys = new Set(); // peerId::docId::pageId
+let activeDownload = null; // { key, docId, pageId, peerId, timer, resolve, retries }
 let pendingPinRequest = null; // { peerId, code, salt, nonce, label }
 
 let progress = { done: 0, total: 0, label: '' };
@@ -74,8 +101,10 @@ let _manualUnpair = false;
 let _lifecycleBound = false;
 let _txCounter = 0;
 let _isReconciling = false;
-let _queueRunning = false;
-let _transferQueue = []; // [{ kind: 'upload'|'download', docId, pageId, peerId, width, height, updatedAt, hash }]
+let _uploadRunning = false;
+let _downloadRunning = false;
+let _uploadQueue = []; // [{ peerId, docId, pageId, width, height, updatedAt, hash }]
+let _downloadQueue = []; // [{ peerId, docId, pageId, width, height, hash, retries }]
 let _transferStats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
 
 // ---------- Utilities ----------
@@ -204,7 +233,7 @@ export function hasActivePeers() {
 export function getSyncInfo() {
   const authed = getAuthedConnections();
   let effectiveState = syncState;
-  if (_isReconciling || _queueRunning) {
+  if (_isReconciling || _uploadRunning || _downloadRunning) {
     effectiveState = 'syncing';
   } else if (authed.length > 0) {
     effectiveState = 'online';
@@ -500,38 +529,78 @@ async function sendImageWithAck(conn, docId, pageId, dataUrl, width, height, has
   }
 }
 
-function enqueueImageTransfer(task) {
-  const k = `${task.kind}:${task.peerId}:${pageKey(task.docId, task.pageId)}`;
-  if (activeImageTransfers.has(k)) return;
-  if (_transferQueue.some((t) => `${t.kind}:${t.peerId}:${pageKey(t.docId, t.pageId)}` === k)) return;
-  _transferQueue.push(task);
+function enqueueUpload(task) {
+  const k = `${task.peerId}::${pageKey(task.docId, task.pageId)}`;
+  if (activeUploadKeys.has(k)) return;
+  if (_uploadQueue.some((t) => `${t.peerId}::${pageKey(t.docId, t.pageId)}` === k)) return;
+  if (task.priority) _uploadQueue.unshift(task);
+  else _uploadQueue.push(task);
   _transferStats.total++;
   updateProgressLabel();
-  pumpTransferQueue();
+  pumpUploadQueue();
 }
 
-function updateProgressLabel() {
-  if (_transferStats.total > 0 && (_queueRunning || _transferQueue.length > 0)) {
-    progress = {
-      done: _transferStats.done,
-      total: _transferStats.total,
-      label: `Syncing ${_transferStats.done} / ${_transferStats.total} screenshots`,
-    };
-  } else {
+function enqueueDownload(task) {
+  const k = pageKey(task.docId, task.pageId);
+  if (activeDownload && activeDownload.key === k) return;
+  const existingIdx = _downloadQueue.findIndex((t) => pageKey(t.docId, t.pageId) === k);
+  if (existingIdx >= 0) {
+    if (task.priority && existingIdx > 0) {
+      const [item] = _downloadQueue.splice(existingIdx, 1);
+      item.peerId = task.peerId || item.peerId;
+      _downloadQueue.unshift(item);
+    }
+    return;
+  }
+  const entry = { ...task, retries: task.retries || 0 };
+  if (task.priority) _downloadQueue.unshift(entry);
+  else _downloadQueue.push(entry);
+  _transferStats.total++;
+  updateProgressLabel();
+  pumpDownloadQueue();
+}
+
+function maybeFinishTransferStats() {
+  if (!_uploadRunning && !_downloadRunning && _uploadQueue.length === 0 && _downloadQueue.length === 0) {
+    if (_transferStats.total > 0) {
+      const counts = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
+      lastVerifiedSummary = {
+        at: Date.now(),
+        totalImages: counts.filter((p) => !p.blankImage && p.hasLocalImage).length,
+        uploaded: _transferStats.uploaded,
+        downloaded: _transferStats.downloaded,
+        failed: _transferStats.failed,
+      };
+    }
+    _transferStats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
     progress = { done: 0, total: 0, label: '' };
   }
   emitState();
 }
 
-async function pumpTransferQueue() {
-  if (_queueRunning) return;
-  _queueRunning = true;
+function updateProgressLabel() {
+  const active = _uploadRunning || _downloadRunning || _uploadQueue.length > 0 || _downloadQueue.length > 0;
+  if (active && _transferStats.total > 0) {
+    progress = {
+      done: Math.min(_transferStats.done, _transferStats.total),
+      total: _transferStats.total,
+      label: `Syncing ${Math.min(_transferStats.done, _transferStats.total)} / ${_transferStats.total} screenshots`,
+    };
+  } else if (!active) {
+    progress = { done: 0, total: 0, label: '' };
+  }
+  emitState();
+}
+
+async function pumpUploadQueue() {
+  if (_uploadRunning) return;
+  _uploadRunning = true;
   emitState();
 
   try {
-    while (_transferQueue.length > 0) {
-      const task = _transferQueue.shift();
-      const k = `${task.kind}:${task.peerId}:${pageKey(task.docId, task.pageId)}`;
+    while (_uploadQueue.length > 0) {
+      const task = _uploadQueue.shift();
+      const k = `${task.peerId}::${pageKey(task.docId, task.pageId)}`;
       const rec = connections.get(task.peerId) || getAuthedConnections()[0];
       if (!rec || !rec.conn || !rec.conn.open || !rec.authed) {
         _transferStats.failed++;
@@ -540,59 +609,93 @@ async function pumpTransferQueue() {
         continue;
       }
 
-      activeImageTransfers.add(k);
+      activeUploadKeys.add(k);
       try {
-        if (task.kind === 'upload') {
-          const url = await handlers.getLocalImageDataUrl?.(task.docId, task.pageId);
-          if (url) {
-            const hash = task.hash || (await computeImageHash(url));
-            handlers.onLocalImageHashUpdated?.(task.docId, task.pageId, hash);
-            let ok = false;
-            for (let attempt = 0; attempt < 3 && !ok && rec.conn.open; attempt++) {
-              ok = await sendImageWithAck(rec.conn, task.docId, task.pageId, url, task.width, task.height, hash, task.updatedAt);
-              if (!ok) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-            }
-            if (ok) {
-              _transferStats.uploaded++;
-              outbox.delete(`img:${pageKey(task.docId, task.pageId)}`);
-              scheduleSaveOutbox();
-            } else {
-              _transferStats.failed++;
-            }
+        const url = await handlers.getLocalImageDataUrl?.(task.docId, task.pageId);
+        if (url) {
+          const hash = task.hash || (await computeImageHash(url));
+          handlers.onLocalImageHashUpdated?.(task.docId, task.pageId, hash);
+          let ok = false;
+          for (let attempt = 0; attempt < MAX_IMG_RETRIES && !ok && rec.conn.open; attempt++) {
+            ok = await sendImageWithAck(rec.conn, task.docId, task.pageId, url, task.width, task.height, hash, task.updatedAt);
+            if (!ok) await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
           }
-        } else if (task.kind === 'download') {
-          sendJson(rec.conn, { type: 'req_image', docId: task.docId, pageId: task.pageId });
-          // Mark done when receiver gets img_end (or give modest spacing so we don't flood peer)
-          await new Promise((r) => setTimeout(r, 80));
+          if (ok) {
+            _transferStats.uploaded++;
+            outbox.delete(`img:${pageKey(task.docId, task.pageId)}`);
+            scheduleSaveOutbox();
+          } else {
+            _transferStats.failed++;
+          }
         }
       } finally {
-        activeImageTransfers.delete(k);
-        if (task.kind === 'upload') {
-          _transferStats.done++;
-          updateProgressLabel();
-        }
+        activeUploadKeys.delete(k);
+        _transferStats.done++;
+        updateProgressLabel();
       }
     }
+  } finally {
+    _uploadRunning = false;
+    maybeFinishTransferStats();
+  }
+}
 
-    if (_transferStats.total > 0) {
-      const counts = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
-      const totalLocalWithImg = counts.filter((p) => !p.blankImage && p.hasLocalImage).length;
-      lastVerifiedSummary = {
-        at: Date.now(),
-        totalImages: totalLocalWithImg,
-        uploaded: _transferStats.uploaded,
-        downloaded: _transferStats.downloaded,
-        failed: _transferStats.failed,
-      };
+function settleActiveDownload(ok, docId = '', pageId = '') {
+  if (!activeDownload) return;
+  if (docId && pageId && activeDownload.key !== pageKey(docId, pageId)) return;
+  clearTimeout(activeDownload.timer);
+  const res = activeDownload.resolve;
+  activeDownload = null;
+  res(!!ok);
+}
+
+async function pumpDownloadQueue() {
+  if (_downloadRunning) return;
+  _downloadRunning = true;
+  emitState();
+
+  try {
+    while (_downloadQueue.length > 0) {
+      const task = _downloadQueue.shift();
+      const k = pageKey(task.docId, task.pageId);
+      const rec = connections.get(task.peerId) || getAuthedConnections()[0];
+      if (!rec || !rec.conn || !rec.conn.open || !rec.authed) {
+        // Put back so reconnect resumes seamlessly
+        _downloadQueue.unshift(task);
+        break;
+      }
+
+      const got = await new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          if (activeDownload && activeDownload.key === k) {
+            activeDownload = null;
+            resolve(false);
+          }
+        }, DOWNLOAD_TIMEOUT_MS);
+        activeDownload = { key: k, docId: task.docId, pageId: task.pageId, peerId: rec.conn.peer, timer, resolve };
+        const sent = sendJson(rec.conn, { type: 'req_image', docId: task.docId, pageId: task.pageId, priority: !!task.priority });
+        if (!sent) {
+          clearTimeout(timer);
+          activeDownload = null;
+          resolve(false);
+        }
+      });
+
+      if (got) {
+        _transferStats.downloaded++;
+        _transferStats.done++;
+      } else if ((task.retries || 0) < MAX_IMG_RETRIES - 1 && getAuthedConnections().length > 0) {
+        _downloadQueue.push({ ...task, retries: (task.retries || 0) + 1 });
+        await new Promise((r) => setTimeout(r, 350));
+      } else {
+        _transferStats.failed++;
+        _transferStats.done++;
+      }
+      updateProgressLabel();
     }
   } finally {
-    _queueRunning = false;
-    // Wait briefly if downloads are still streaming back from peer before clearing bar
-    if (_transferStats.done >= _transferStats.total) {
-      _transferStats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
-      progress = { done: 0, total: 0, label: '' };
-    }
-    emitState();
+    _downloadRunning = false;
+    maybeFinishTransferStats();
   }
 }
 
@@ -611,12 +714,13 @@ function handleRawMessage(conn, raw) {
 
   // Reassemble chunked JSON manifests
   if (msg._metaChunk === 'start') {
-    incomingTransfers.set(msg.txId, { kind: 'json', parts: new Array(msg.total), received: 0, total: msg.total });
+    incomingTransfers.set(msg.txId, { kind: 'json', parts: new Array(msg.total), received: 0, total: msg.total, updatedAt: Date.now() });
     return;
   }
   if (msg._metaChunk === 'part') {
     const tr = incomingTransfers.get(msg.txId);
     if (!tr) return;
+    tr.updatedAt = Date.now();
     if (tr.parts[msg.idx] === undefined) tr.received++;
     tr.parts[msg.idx] = msg.data;
     return;
@@ -701,6 +805,8 @@ async function dispatchMessage(conn, msg) {
       pairedHostCode = rec.code;
       putMeta(PAIRED_CODE_KEY, pairedHostCode).catch(() => {});
     }
+    // Explicitly request full two-phase sync from host so initial load never stalls
+    sendJson(conn, { type: 'request_full_sync' });
     handlers.onAuthAccepted?.({ code: rec.code, label: rec.label });
     return;
   }
@@ -724,7 +830,7 @@ async function dispatchMessage(conn, msg) {
     return;
   }
 
-  // Chunked image receive with SHA-256 verification + ACK
+  // Chunked image receive with SHA-256 verification + commit-before-ACK
   if (msg.type === 'img_start') {
     incomingTransfers.set(msg.txId, {
       kind: 'img',
@@ -732,12 +838,14 @@ async function dispatchMessage(conn, msg) {
       parts: new Array(msg.total),
       received: 0,
       total: msg.total,
+      updatedAt: Date.now(),
     });
     return;
   }
   if (msg.type === 'img_part') {
     const tr = incomingTransfers.get(msg.txId);
     if (!tr) return;
+    tr.updatedAt = Date.now();
     if (tr.parts[msg.idx] === undefined) tr.received++;
     tr.parts[msg.idx] = msg.data;
     return;
@@ -747,69 +855,77 @@ async function dispatchMessage(conn, msg) {
     incomingTransfers.delete(msg.txId);
     if (!tr || tr.received < tr.total) {
       sendJson(conn, { type: 'img_ack', txId: msg.txId, ok: false });
+      if (tr?.meta) settleActiveDownload(false, tr.meta.docId, tr.meta.pageId);
       return;
     }
     const dataUrl = tr.parts.join('');
     const computed = await computeImageHash(dataUrl);
     if (tr.meta.hash && computed && tr.meta.hash !== computed) {
       sendJson(conn, { type: 'img_ack', txId: msg.txId, ok: false });
+      settleActiveDownload(false, tr.meta.docId, tr.meta.pageId);
       return;
     }
     if (handlers.onRemoteImagePut) {
       await handlers.onRemoteImagePut(tr.meta.docId, tr.meta.pageId, dataUrl, tr.meta.width, tr.meta.height, computed);
     }
     sendJson(conn, { type: 'img_ack', txId: msg.txId, ok: true, hash: computed });
-    if (_transferStats.total > 0) {
-      _transferStats.downloaded++;
-      _transferStats.done++;
-      if (_transferStats.done >= _transferStats.total) {
-        const counts = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
-        lastVerifiedSummary = {
-          at: Date.now(),
-          totalImages: counts.filter((p) => !p.blankImage && p.hasLocalImage).length,
-          uploaded: _transferStats.uploaded,
-          downloaded: _transferStats.downloaded,
-          failed: _transferStats.failed,
-        };
-        _transferStats = { done: 0, total: 0, uploaded: 0, downloaded: 0, failed: 0 };
-      }
-      updateProgressLabel();
-    }
+    settleActiveDownload(true, tr.meta.docId, tr.meta.pageId);
     return;
   }
 
   // Request a single image from our side
   if (msg.type === 'req_image') {
     const url = await handlers.getLocalImageDataUrl?.(msg.docId, msg.pageId);
-    if (!url) return;
-    const hash = await computeImageHash(url);
+    if (!url) {
+      sendJson(conn, { type: 'img_missing', docId: msg.docId, pageId: msg.pageId });
+      return;
+    }
     const metaList = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
     const info = metaList.find((x) => x.docId === msg.docId && x.pageId === msg.pageId);
-    enqueueImageTransfer({
-      kind: 'upload',
+    enqueueUpload({
       peerId: pid,
       docId: msg.docId,
       pageId: msg.pageId,
       width: info?.width || 800,
       height: info?.height || 1131,
       updatedAt: info?.updatedAt || Date.now(),
-      hash,
+      hash: info?.imageHash || '',
+      priority: !!msg.priority,
     });
     return;
   }
 
-  // Full bidirectional manifest reconciliation
-  if (msg.type === 'manifest_sync' || msg.type === 'manifest_reply') {
+  if (msg.type === 'img_missing') {
+    settleActiveDownload(true, msg.docId, msg.pageId);
+    return;
+  }
+
+  // Explicit full sync request (fires on auth_ok and reconnect)
+  if (msg.type === 'request_full_sync') {
+    await sendTwoPhaseManifestToPeer(conn);
+    return;
+  }
+
+  // Phase A: Instant metadata manifest (zero image hashing delay!)
+  if (msg.type === 'manifest_meta' || msg.type === 'manifest_meta_reply') {
     mergeServerTombstones(msg.tombstones);
     if (handlers.applyRemoteManifest) {
       await handlers.applyRemoteManifest(msg);
     }
-    // Diff image manifests both ways!
-    await diffAndQueueImages(pid, msg.images || []);
+    if (msg.type === 'manifest_meta') {
+      const localMeta = buildMetaManifestPayload();
+      await sendLargeJson(conn, { type: 'manifest_meta_reply', ...localMeta });
+      await sendImageManifestToPeer(conn);
+    }
+    return;
+  }
 
-    if (msg.type === 'manifest_sync') {
-      const localSnap = await buildManifestPayload();
-      await sendLargeJson(conn, { type: 'manifest_reply', ...localSnap });
+  // Phase B: Lightweight image list (uses cached hashes; never blocks Phase A)
+  if (msg.type === 'manifest_images' || msg.type === 'manifest_images_reply') {
+    await diffAndQueueImages(pid, msg.images || []);
+    if (msg.type === 'manifest_images') {
+      const localImages = buildImageManifestPayload();
+      await sendLargeJson(conn, { type: 'manifest_images_reply', images: localImages });
     }
     return;
   }
@@ -852,48 +968,50 @@ function completeAuth(rec, sendManifestNow) {
   setState('online');
   flushOutbox();
   if (sendManifestNow) {
-    sendManifestToPeer(rec.conn).catch(() => {});
+    sendTwoPhaseManifestToPeer(rec.conn).catch(() => {});
   }
   handlers.onPeerConnected?.({ code: rec.code, label: rec.label, isOutgoing: rec.isOutgoing });
 }
 
-async function buildManifestPayload() {
+function buildMetaManifestPayload() {
   const localSnap = handlers.buildLocalMergePayload ? handlers.buildLocalMergePayload() : {};
-  const imgList = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
-  const images = [];
-  for (const p of imgList) {
-    if (p.blankImage || !p.hasLocalImage) continue;
-    let h = p.imageHash || '';
-    if (!h) {
-      const url = await handlers.getLocalImageDataUrl?.(p.docId, p.pageId);
-      if (url) {
-        h = await computeImageHash(url);
-        handlers.onLocalImageHashUpdated?.(p.docId, p.pageId, h);
-      }
-    }
-    images.push({
-      docId: p.docId,
-      pageId: p.pageId,
-      width: p.width || 800,
-      height: p.height || 1131,
-      hash: h,
-      updatedAt: p.updatedAt || 0,
-    });
-  }
   return {
     folders: localSnap.folders || [],
     docs: localSnap.docs || [],
     pages: localSnap.pages || [],
     elements: localSnap.elements || [],
-    images,
     tombstones,
   };
 }
 
-async function sendManifestToPeer(conn) {
+function buildImageManifestPayload() {
+  const imgList = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
+  const images = [];
+  for (const p of imgList) {
+    if (p.blankImage || !p.hasLocalImage) continue;
+    images.push({
+      docId: p.docId,
+      pageId: p.pageId,
+      width: p.width || 800,
+      height: p.height || 1131,
+      hash: p.imageHash || '',
+      updatedAt: p.updatedAt || 0,
+    });
+  }
+  return images;
+}
+
+async function sendImageManifestToPeer(conn) {
   if (!conn || !conn.open) return;
-  const payload = await buildManifestPayload();
-  await sendLargeJson(conn, { type: 'manifest_sync', ...payload });
+  const images = buildImageManifestPayload();
+  await sendLargeJson(conn, { type: 'manifest_images', images });
+}
+
+async function sendTwoPhaseManifestToPeer(conn) {
+  if (!conn || !conn.open) return;
+  const meta = buildMetaManifestPayload();
+  await sendLargeJson(conn, { type: 'manifest_meta', ...meta });
+  await sendImageManifestToPeer(conn);
 }
 
 async function diffAndQueueImages(peerId, remoteImages) {
@@ -905,9 +1023,10 @@ async function diffAndQueueImages(peerId, remoteImages) {
   // 1. Download images present on peer that are missing locally (or different hash)
   for (const [k, rm] of remoteMap.entries()) {
     const lp = localMap.get(k);
-    if (!lp || !lp.hasLocalImage || (rm.hash && lp.imageHash && rm.hash !== lp.imageHash)) {
-      enqueueImageTransfer({
-        kind: 'download',
+    const missing = !lp || !lp.hasLocalImage;
+    const hashDiff = !!(rm.hash && lp?.imageHash && rm.hash !== lp.imageHash);
+    if (missing || hashDiff) {
+      enqueueDownload({
         peerId,
         docId: rm.docId,
         pageId: rm.pageId,
@@ -922,8 +1041,7 @@ async function diffAndQueueImages(peerId, remoteImages) {
   for (const [k, lp] of localMap.entries()) {
     if (lp.blankImage || !lp.hasLocalImage) continue;
     if (!remoteMap.has(k)) {
-      enqueueImageTransfer({
-        kind: 'upload',
+      enqueueUpload({
         peerId,
         docId: lp.docId,
         pageId: lp.pageId,
@@ -935,7 +1053,7 @@ async function diffAndQueueImages(peerId, remoteImages) {
       queued++;
     }
   }
-  if (queued === 0) {
+  if (queued === 0 && !_uploadRunning && !_downloadRunning) {
     lastVerifiedSummary = {
       at: Date.now(),
       totalImages: localList.filter((p) => !p.blankImage && p.hasLocalImage).length,
@@ -951,14 +1069,14 @@ export async function reconcileWithPeers() {
   const authed = getAuthedConnections();
   if (authed.length === 0) return null;
   _isReconciling = true;
-  progress = { done: 0, total: 0, label: 'Comparing manifests…' };
+  progress = { done: 0, total: 0, label: 'Comparing workspace…' };
   emitState();
   try {
     await flushOutbox();
     for (const rec of authed) {
-      await sendManifestToPeer(rec.conn);
+      await sendTwoPhaseManifestToPeer(rec.conn);
     }
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 450));
     return lastVerifiedSummary;
   } finally {
     _isReconciling = false;
@@ -995,6 +1113,16 @@ function wireConnection(conn, isOutgoing = false) {
     connections.delete(pid);
     pendingChallenges.delete(pid);
     if (pendingPinRequest && pendingPinRequest.peerId === pid) pendingPinRequest = null;
+    if (activeDownload && activeDownload.peerId === pid) {
+      const stalled = {
+        docId: activeDownload.docId,
+        pageId: activeDownload.pageId,
+        peerId: pid,
+        retries: 0,
+      };
+      settleActiveDownload(false, stalled.docId, stalled.pageId);
+      _downloadQueue.unshift(stalled);
+    }
     const remaining = getAuthedConnections().length;
     setState(remaining > 0 ? 'online' : peer && peer.open ? 'ready' : 'connecting');
     if (isOutgoing && pairedHostCode && !_manualUnpair) {
@@ -1003,12 +1131,35 @@ function wireConnection(conn, isOutgoing = false) {
   };
   conn.on('close', onDrop);
   conn.on('error', onDrop);
+  const attachIceWatcher = () => {
+    const pc = conn.peerConnection;
+    if (!pc || typeof pc.addEventListener !== 'function') return;
+    pc.addEventListener('iceconnectionstatechange', () => {
+      if (pc.iceConnectionState === 'failed') {
+        try { conn.close(); } catch (_) {}
+        onDrop();
+      }
+    });
+  };
+  attachIceWatcher();
+  conn.on('iceStateChanged', (state) => {
+    if (state === 'failed') {
+      try { conn.close(); } catch (_) {}
+      onDrop();
+    }
+  });
 }
 
 function startHeartbeat() {
   clearInterval(_heartbeatTimer);
   _heartbeatTimer = setInterval(() => {
     const now = Date.now();
+    // Clean up stale partial incoming transfers (60s TTL)
+    for (const [txId, tr] of Array.from(incomingTransfers.entries())) {
+      if (now - (tr.updatedAt || 0) > STALE_TRANSFER_MS) {
+        incomingTransfers.delete(txId);
+      }
+    }
     for (const [pid, rec] of Array.from(connections.entries())) {
       if (!rec.conn || !rec.conn.open) continue;
       if (now - rec.lastPong > STALE_PEER_MS) {
@@ -1054,6 +1205,8 @@ function bindLifecycleListeners() {
         sendJson(rec.conn, { type: 'ping', ts: Date.now() });
       }
       flushOutbox();
+      if (_downloadQueue.length > 0) pumpDownloadQueue();
+      if (_uploadQueue.length > 0) pumpUploadQueue();
     }
   };
   window.addEventListener('online', wake);
@@ -1062,6 +1215,10 @@ function bindLifecycleListeners() {
     if (document.visibilityState === 'visible') wake();
   });
   window.addEventListener('pageshow', wake);
+  // Release PeerJS signaling ID cleanly on reload so PC keeps the exact same QR code
+  window.addEventListener('beforeunload', () => {
+    try { peer?.destroy(); } catch (_) {}
+  });
 }
 
 function createHostPeer(code, retried = false) {
@@ -1228,17 +1385,17 @@ async function flushOutbox() {
   for (const [key, action] of entries) {
     if (action.type === 'image:put') {
       for (const rec of authed) {
-        enqueueImageTransfer({
-          kind: 'upload',
+        enqueueUpload({
           peerId: rec.conn.peer,
           docId: action.docId,
           pageId: action.pageId,
           width: action.width,
           height: action.height,
           updatedAt: action.updatedAt,
+          priority: true,
         });
       }
-      // Remove once handed to transfer queue (queue retries 3x with ACK)
+      // Remove once handed to upload queue (retries up to 3x with ACK)
       outbox.delete(key);
       scheduleSaveOutbox();
     } else {
@@ -1345,6 +1502,18 @@ export function pushPageImage(docId, pageId, baseDataUrl, width, height, updated
   });
 }
 
-export function requestPageImageP2P(docId, pageId) {
-  return broadcast({ type: 'req_image', docId, pageId }) > 0;
+export function requestPageImageP2P(docId, pageId, priority = true) {
+  const authed = getAuthedConnections();
+  if (authed.length === 0) return false;
+  enqueueDownload({
+    peerId: authed[0].conn.peer,
+    docId,
+    pageId,
+    priority: !!priority,
+  });
+  return true;
+}
+
+export function prioritizePageImageP2P(docId, pageId) {
+  return requestPageImageP2P(docId, pageId, true);
 }

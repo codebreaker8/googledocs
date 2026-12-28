@@ -40,6 +40,7 @@ import {
   pushPageElements,
   pushPageImage,
   requestPageImageP2P,
+  prioritizePageImageP2P,
 } from './p2p-sync.js';
 import {
   PageInstance,
@@ -760,24 +761,38 @@ function mergeRemoteDocs(remoteDocs) {
         pageOrder: doc.pageOrder,
       }).catch(() => {});
       changed = true;
-    } else if (remoteUpdated > (existing.updatedAt || 0)) {
-      existing.name = rd.name;
-      existing.folderId = rd.folderId || null;
-      existing.updatedAt = remoteUpdated;
-      existing.zoom = rd.zoom || existing.zoom || 1;
-      existing.zoomLocked = !!rd.zoomLocked;
-      if (Array.isArray(rd.pageOrder) && rd.pageOrder.length > 0) existing.pageOrder = rd.pageOrder;
-      putDocMeta({
-        id: existing.id,
-        name: existing.name,
-        folderId: existing.folderId,
-        createdAt: existing.createdAt,
-        updatedAt: existing.updatedAt,
-        zoom: existing.zoom,
-        zoomLocked: existing.zoomLocked,
-        pageOrder: existing.pageOrder || existing.pages.map((p) => p.id),
-      }).catch(() => {});
-      changed = true;
+    } else {
+      const existingOrder = Array.isArray(existing.pageOrder) ? existing.pageOrder : [];
+      const remoteOrder = Array.isArray(rd.pageOrder) ? rd.pageOrder : [];
+      const unionOrder = [];
+      const seenOrder = new Set();
+      for (const pid of remoteOrder) {
+        if (pid && !seenOrder.has(pid)) { seenOrder.add(pid); unionOrder.push(pid); }
+      }
+      for (const pid of existingOrder) {
+        if (pid && !seenOrder.has(pid)) { seenOrder.add(pid); unionOrder.push(pid); }
+      }
+      if (remoteUpdated > (existing.updatedAt || 0) || unionOrder.length > existingOrder.length) {
+        if (remoteUpdated > (existing.updatedAt || 0)) {
+          existing.name = rd.name;
+          existing.folderId = rd.folderId || null;
+          existing.updatedAt = remoteUpdated;
+          existing.zoom = rd.zoom || existing.zoom || 1;
+          existing.zoomLocked = !!rd.zoomLocked;
+        }
+        existing.pageOrder = unionOrder;
+        putDocMeta({
+          id: existing.id,
+          name: existing.name,
+          folderId: existing.folderId,
+          createdAt: existing.createdAt,
+          updatedAt: existing.updatedAt,
+          zoom: existing.zoom,
+          zoomLocked: existing.zoomLocked,
+          pageOrder: existing.pageOrder,
+        }).catch(() => {});
+        changed = true;
+      }
     }
   }
 
@@ -866,8 +881,26 @@ async function mergeRemotePagesTree(pagesTree) {
         existingMap.delete(pid);
       }
     }
-    for (const leftover of existingMap.values()) ordered.push(leftover);
+    let appendedOrder = false;
+    for (const leftover of existingMap.values()) {
+      ordered.push(leftover);
+      appendedOrder = true;
+    }
     doc.pages = ordered;
+    const nextOrder = ordered.map((p) => p.id);
+    if (appendedOrder || nextOrder.length !== order.length) {
+      doc.pageOrder = nextOrder;
+      await putDocMeta({
+        id: doc.id,
+        name: doc.name,
+        folderId: doc.folderId || null,
+        createdAt: doc.createdAt || Date.now(),
+        updatedAt: doc.updatedAt || Date.now(),
+        zoom: doc.zoom || 1,
+        zoomLocked: !!doc.zoomLocked,
+        pageOrder: nextOrder,
+      }).catch(() => {});
+    }
   }
 
   if (currentDocChanged && currentDocId) {
@@ -1671,6 +1704,13 @@ async function openDocument(id) {
   activePageId = hasSaved ? savedPid : (doc.pages.length > 0 ? doc.pages[0].id : null);
   _restoreLastPageForDoc = hasSaved ? id : null;
   renderDocument();
+  // Silently prioritize uncached screenshots of the opened document so they load first
+  if (hasActivePeers() && Array.isArray(doc.pages) && doc.pages.length > 0) {
+    const missing = doc.pages.filter((p) => !p.blankImage && !p.baseDataUrl);
+    for (let i = Math.min(missing.length, 10) - 1; i >= 0; i--) {
+      prioritizePageImageP2P(doc.id, missing[i].id);
+    }
+  }
   updateZoomLockUI();
   updateHistoryButtons();
   updateSyncUI(getSyncInfo());
