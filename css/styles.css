@@ -1690,140 +1690,67 @@ body.single-page.view-only #presentationBadge {
   min-width: 110px;
 }
 
-/* Full-screen Private 4-digit PIN Gate */
-.authGate {
-  position: fixed;
-  inset: 0;
-  z-index: 9500;
-  background: var(--bg);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.authGate.open {
+.pinSummaryRow {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
-.authCard {
-  width: 100%;
-  max-width: 360px;
+.pinStatusBadge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding: 2px 7px;
+  border-radius: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  padding: 28px 24px 24px;
-  box-shadow: var(--shadow-lg);
-  text-align: center;
 }
-.authBrandRow {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  margin-bottom: 18px;
+.pinStatusBadge.on {
+  color: var(--success);
+  border-color: rgba(16, 185, 129, 0.35);
+  background: var(--success-soft, rgba(16, 185, 129, 0.12));
 }
-.authBrandName {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--text-secondary);
+.pinHelpText {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.4;
 }
-.authTitle {
-  font-size: 21px;
-  font-weight: 700;
-  color: var(--text);
-  letter-spacing: -0.02em;
-  text-wrap: balance;
+.pairPinPromptBox {
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  background: var(--accent-soft);
 }
-.authSubtitle {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  line-height: 1.45;
-}
-.authPinSlots {
-  display: flex;
-  justify-content: center;
-  gap: 16px;
-  margin: 24px 0 14px;
-}
-.pinDot {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 2px solid var(--border-strong);
-  background: transparent;
-  transition: transform 140ms var(--ease), background 140ms var(--ease), border-color 140ms var(--ease);
-}
-.pinDot.filled {
-  background: var(--accent);
-  border-color: var(--accent);
-  transform: scale(1.1);
-}
-.authPinSlots.shake {
-  animation: pinShake 280ms ease;
-}
-@keyframes pinShake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-8px); }
-  75% { transform: translateX(8px); }
-}
-.authError {
-  margin-bottom: 12px;
+.pairPinPromptLabel {
   font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pairPinPromptError {
+  margin-top: 6px;
+  font-size: 12px;
   color: var(--danger);
   font-weight: 500;
 }
-.authKeypad {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 10px;
+.syncStatusBanner[data-state="online"] {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: var(--success-soft, rgba(16, 185, 129, 0.12));
 }
-.pinKey {
-  min-height: 52px;
-  font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  border-radius: 12px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border);
-  color: var(--text);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform 110ms var(--ease), background 120ms var(--ease);
+.syncStatusBanner[data-state="online"] .syncDot {
+  background: var(--success);
 }
-.pinKey:hover {
-  background: var(--surface-hover);
+.syncStatusBanner[data-state="error"] {
+  border-color: rgba(244, 63, 94, 0.35);
+  background: var(--danger-soft);
 }
-.pinKey:active {
-  transform: scale(0.95);
+.syncStatusBanner[data-state="error"] .syncDot {
+  background: var(--danger);
 }
-.pinKey.muted {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.authPairWrap {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-}
-.authLinkBtn {
-  background: transparent;
-  border: none;
-  color: var(--accent);
-  font-size: 12.5px;
-  font-weight: 600;
-  padding: 6px 8px;
-}
-.authLinkBtn:hover {
-  text-decoration: underline;
-  background: transparent;
-}
-.authPairBox {
-  margin-top: 10px;
+.syncStatusBanner[data-state="connecting"] .syncDot {
+  background: var(--warning);
+  animation: pulseDot 1.2s ease-in-out infinite;
 }
 
 /* Shortcuts Grid */

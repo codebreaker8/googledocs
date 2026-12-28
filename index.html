@@ -6,9 +6,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes,viewport-fit=cover"/>
   <meta name="theme-color" content="#0b0f17"/>
   <title>CODE BREAKER</title>
-  <meta name="description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, real-time cloud sync, and PDF export."/>
+  <meta name="description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, live QR sync, and PDF export."/>
   <meta property="og:title" content="CODE BREAKER"/>
-  <meta property="og:description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, real-time cloud sync, and PDF export."/>
+  <meta property="og:description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, live QR sync, and PDF export."/>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
@@ -281,8 +281,8 @@
     <div id="syncBanner" class="syncStatusBanner" data-state="idle">
       <span class="syncDot"></span>
       <div class="syncBannerBody">
-        <div id="syncBannerTitle" class="syncStatusBannerTitle">Connecting live sync…</div>
-        <div id="syncBannerDesc" class="syncStatusBannerDesc">Keeping every screenshot, page &amp; annotation synced.</div>
+        <div id="syncBannerTitle" class="syncStatusBannerTitle">Starting live QR sync…</div>
+        <div id="syncBannerDesc" class="syncStatusBannerDesc">Works directly on Vercel, GitHub Pages &amp; offline once synced.</div>
         <div id="syncProgressWrap" class="syncProgressWrap" style="display:none">
           <div class="syncProgressTrack"><div id="syncProgressFill" class="syncProgressFill"></div></div>
           <div id="syncProgressLabel" class="syncProgressLabel"></div>
@@ -290,84 +290,59 @@
       </div>
     </div>
 
+    <!-- Inline 4-digit Pairing PIN prompt (shown only when connecting to a PIN-protected PC) -->
+    <div id="pairPinPromptBox" class="pairPinPromptBox" style="display:none">
+      <div id="pairPinPromptLabel" class="pairPinPromptLabel">Enter the 4-digit PIN set on your PC</div>
+      <div class="modalRow" style="margin-top:8px">
+        <input id="pairPinPromptInput" class="modalInput mono" type="password" inputmode="numeric" maxlength="4" placeholder="4-digit PIN" aria-label="Enter PC 4-digit pairing PIN"/>
+        <button id="btnSubmitPairPin" class="btn-primary" type="button">Unlock</button>
+        <button id="btnCancelPairPin" type="button">Cancel</button>
+      </div>
+      <div id="pairPinPromptError" class="pairPinPromptError" role="alert" style="display:none"></div>
+    </div>
+
     <div class="qrPanel">
-      <div id="qrCodeBox" class="qrBoxWrap" aria-label="One-time QR code to link phone"></div>
+      <div id="qrCodeBox" class="qrBoxWrap" aria-label="QR code to link phone"></div>
       <div class="qrInfoCol">
-        <div class="qrHint">Scan this one-time QR with your phone camera to trust &amp; sync everything automatically.</div>
+        <div class="qrHint">Scan this QR with your phone camera to merge both devices and mirror new screenshots live.</div>
         <div class="pairCodeRow">
           <span class="pairCodeLabel">Code</span>
           <span id="myPairCode" class="pairCodeChip">------</span>
           <button id="btnRefreshPairCode" class="btn-ghost btn-icon" type="button" title="Generate new QR code" aria-label="Generate new QR code"></button>
         </div>
-        <div id="pairExpiryText" class="pairExpiryText">Single-use code</div>
+        <div id="pairExpiryText" class="pairExpiryText">Keep both tabs open while transferring new screenshots.</div>
         <div class="modalRow" style="margin-top:8px">
-          <input id="syncShareLink" class="modalInput mono" type="text" readonly aria-label="One-time pairing link"/>
+          <input id="syncShareLink" class="modalInput mono" type="text" readonly aria-label="Pairing link"/>
           <button id="btnCopyRoomLink" type="button"></button>
         </div>
       </div>
     </div>
 
-    <div class="pairDivider"><span>Trusted devices</span></div>
+    <div class="pairDivider"><span>Or connect to your PC</span></div>
+    <div class="modalRow">
+      <input id="pairCodeInput" class="modalInput mono" type="text" maxlength="6" placeholder="Enter 6-letter PC code" style="text-transform:uppercase;letter-spacing:0.12em" aria-label="6-letter PC code"/>
+      <button id="btnConnectPair" class="btn-primary" type="button">Connect</button>
+    </div>
+
+    <div class="pairDivider"><span>Linked &amp; trusted devices</span></div>
     <div id="trustedDevicesList" class="devicesList"></div>
 
-    <details id="changePinDetails" class="pinDetails">
-      <summary>Change 4-digit PIN</summary>
+    <details id="pairPinDetails" class="pinDetails">
+      <summary class="pinSummaryRow">
+        <span>Optional 4-digit Pairing PIN</span>
+        <span id="pairPinStatusText" class="pinStatusBadge">Off</span>
+      </summary>
+      <div class="pinHelpText">When enabled, any phone scanning this QR must enter your 4-digit PIN before data is exchanged.</div>
       <div class="pinChangeForm">
-        <input id="currentPinInput" class="modalInput mono" type="password" inputmode="numeric" maxlength="4" placeholder="Current PIN" aria-label="Current 4-digit PIN"/>
-        <input id="newPinInput" class="modalInput mono" type="password" inputmode="numeric" maxlength="4" placeholder="New 4-digit PIN" aria-label="New 4-digit PIN"/>
-        <button id="btnSaveNewPin" type="button">Save PIN</button>
+        <input id="setPairPinInput" class="modalInput mono" type="password" inputmode="numeric" maxlength="4" placeholder="Set 4-digit PIN" aria-label="Optional 4-digit pairing PIN"/>
+        <button id="btnSavePairPin" class="btn-primary" type="button">Save PIN</button>
+        <button id="btnClearPairPin" type="button" style="display:none">Remove</button>
       </div>
     </details>
 
     <div class="modalActions">
-      <button id="btnLockDevice" type="button">Lock This Device</button>
+      <button id="btnDisconnectPair" type="button" style="display:none">Disconnect</button>
       <button id="btnVerifySync" class="btn-primary" type="button">Verify 100% Sync</button>
-    </div>
-  </div>
-</div>
-
-<!-- PRIVATE 4-DIGIT PIN SETUP / UNLOCK GATE -->
-<div id="authGate" class="authGate" aria-hidden="true">
-  <div class="authCard" role="dialog" aria-modal="true" aria-labelledby="authTitle">
-    <div class="authBrandRow">
-      <img class="brandLogo" src="imagess.jpg" alt="CODE BREAKER" width="32" height="32" onerror="this.style.display='none'"/>
-      <span class="authBrandName">CODE BREAKER</span>
-    </div>
-    <h1 id="authTitle" class="authTitle">Unlock workspace</h1>
-    <p id="authSubtitle" class="authSubtitle">Enter your 4-digit PIN to access your synced screenshots.</p>
-
-    <div id="authPinSlots" class="authPinSlots" aria-hidden="true">
-      <span class="pinDot"></span>
-      <span class="pinDot"></span>
-      <span class="pinDot"></span>
-      <span class="pinDot"></span>
-    </div>
-
-    <div id="authError" class="authError" role="alert" style="display:none"></div>
-
-    <div id="authKeypad" class="authKeypad" role="group" aria-label="PIN keypad">
-      <button type="button" class="pinKey" data-digit="1">1</button>
-      <button type="button" class="pinKey" data-digit="2">2</button>
-      <button type="button" class="pinKey" data-digit="3">3</button>
-      <button type="button" class="pinKey" data-digit="4">4</button>
-      <button type="button" class="pinKey" data-digit="5">5</button>
-      <button type="button" class="pinKey" data-digit="6">6</button>
-      <button type="button" class="pinKey" data-digit="7">7</button>
-      <button type="button" class="pinKey" data-digit="8">8</button>
-      <button type="button" class="pinKey" data-digit="9">9</button>
-      <button type="button" class="pinKey muted" data-action="clear">Clear</button>
-      <button type="button" class="pinKey" data-digit="0">0</button>
-      <button type="button" class="pinKey muted" data-action="back" aria-label="Backspace">Del</button>
-    </div>
-
-    <div id="authPairToggleWrap" class="authPairWrap">
-      <button id="authPairToggle" type="button" class="authLinkBtn">Link using 6-letter PC code</button>
-      <div id="authPairBox" class="authPairBox" style="display:none">
-        <div class="modalRow">
-          <input id="authPairCodeInput" class="modalInput mono" type="text" maxlength="6" placeholder="6-letter code" style="text-transform:uppercase;letter-spacing:0.12em" aria-label="6-letter pairing code"/>
-          <button id="authPairSubmit" class="btn-primary" type="button">Link</button>
-        </div>
-      </div>
     </div>
   </div>
 </div>
@@ -446,6 +421,7 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script type="module" src="./js/app.js"></script>
 </body>
