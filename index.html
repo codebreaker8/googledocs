@@ -201,7 +201,14 @@
   <button id="sidebarToggle" class="sidebarToggle" type="button" title="Toggle Pages Sidebar"></button>
   <aside id="pageSidebar" class="pageSidebar"></aside>
   <div id="docScroll" class="docScroll"></div>
-  <button id="gpdfPageChip" class="gpdfPageChip only-mobile" type="button" aria-label="Open page navigator">1 / 1</button>
+  <nav id="gpdfDock" class="gpdfDock only-mobile" aria-label="Reader controls">
+    <button id="dockLayoutBtn" class="gpdfDockBtn" type="button" aria-label="Switch between scroll and swipe mode"></button>
+    <span class="gpdfDockSep" aria-hidden="true"></span>
+    <button id="gpdfPageChip" class="gpdfDockBtn gpdfDockPage" type="button" aria-label="Open page navigator">1 / 1</button>
+    <span class="gpdfDockSep" aria-hidden="true"></span>
+    <button id="dockFitBtn" class="gpdfDockBtn" type="button" aria-label="Switch between Smart Fit and Full Canvas"></button>
+    <button id="dockZoomResetBtn" class="gpdfDockBtn gpdfDockReset" type="button" aria-label="Reset zoom to 100%" hidden>1×</button>
+  </nav>
 </div>
 
 <!-- MOBILE PAGE NAVIGATOR SHEET -->

@@ -1930,24 +1930,94 @@ body.single-page.view-only #presentationBadge {
   font-weight: 500;
 }
 
-/* Google PDF Viewer Mobile Feed */
+/* Drawboard-Style Mobile PDF Reader */
 .gpdfZoomWrap {
   width: 100%;
   min-height: 100%;
   transform-origin: top left;
+}
+.gpdfZoomWrap.is-swipe {
+  height: 100%;
+  min-height: 0;
 }
 .gpdfFeed {
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  padding: 8px 0 calc(84px + env(safe-area-inset-bottom, 0px));
+  gap: 18px;
+  padding: calc(58px + env(safe-area-inset-top, 0px)) 10px calc(86px + env(safe-area-inset-bottom, 0px));
+}
+.gpdfFeed.is-swipe {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  height: 100%;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.gpdfFeed.is-swipe::-webkit-scrollbar {
+  display: none;
+}
+.gpdfFeed.is-swipe.is-zoomed {
+  scroll-snap-type: none;
+}
+.gpdfSwipePane {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  overflow-y: auto;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: calc(58px + env(safe-area-inset-top, 0px)) 10px calc(86px + env(safe-area-inset-bottom, 0px));
+}
+.gpdfCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.gpdfSwipePane .gpdfCard {
+  margin: auto 0;
+}
+.gpdfCardMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(241, 245, 249, 0.56);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+}
+:root[data-theme="light"] .gpdfCardMeta {
+  color: rgba(15, 23, 42, 0.56);
+}
+.gpdfCardStar {
+  color: #fbbf24;
+  font-weight: 600;
+}
+.gpdfCardDot {
+  opacity: 0.45;
 }
 .gpdfPage {
   width: 100%;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  background: #161920;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34);
   position: relative;
   overflow: hidden;
   contain: layout style paint;
@@ -1956,22 +2026,28 @@ body.single-page.view-only #presentationBadge {
   -webkit-user-select: none;
 }
 :root[data-theme="light"] .gpdfPage {
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
 }
-.gpdfPage.is-margins {
-  background: #1a1f2b;
+.gpdfPage.is-full {
+  background: #1b202b;
 }
-:root[data-theme="light"] .gpdfPage.is-margins {
+:root[data-theme="light"] .gpdfPage.is-full {
   background: #f1f5f9;
 }
 .gpdfPage.loading::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.02) 25%, rgba(0, 0, 0, 0.06) 50%, rgba(0, 0, 0, 0.02) 75%);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.02) 25%, rgba(255, 255, 255, 0.07) 50%, rgba(255, 255, 255, 0.02) 75%);
   background-size: 200% 100%;
   animation: gpdfShimmer 1.3s ease-in-out infinite;
   pointer-events: none;
+}
+:root[data-theme="light"] .gpdfPage.loading::after {
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.02) 25%, rgba(0, 0, 0, 0.06) 50%, rgba(0, 0, 0, 0.02) 75%);
+  background-size: 200% 100%;
 }
 @keyframes gpdfShimmer {
   0% { background-position: 200% 0; }
@@ -1980,22 +2056,18 @@ body.single-page.view-only #presentationBadge {
 .gpdfSheetBg {
   position: absolute;
   background: #ffffff;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.28);
   pointer-events: none;
+  border-radius: 3px;
 }
 .gpdfBaseImg {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: auto;
   display: block;
-  object-fit: fill;
+  object-fit: contain;
   pointer-events: none;
   -webkit-user-drag: none;
   image-rendering: auto;
-}
-.gpdfPage.is-margins .gpdfBaseImg {
-  inset: auto;
 }
 .gpdfAnnotCanvas {
   position: absolute;
@@ -2005,42 +2077,107 @@ body.single-page.view-only #presentationBadge {
   display: block;
   pointer-events: none;
 }
-.gpdfPageChip {
+
+/* Compact Floating Bottom Reader Dock (thumb zone, <15% combined sticky height) */
+.gpdfDock {
   position: fixed;
-  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(-50%) translateY(0);
   z-index: 120;
-  padding: 7px 16px;
-  border-radius: 999px;
-  background: rgba(32, 33, 36, 0.88);
-  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 46px;
+  padding: 0 6px;
+  border-radius: 14px;
+  background: rgba(24, 27, 34, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  max-width: calc(100vw - 24px);
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+}
+:root[data-theme="light"] .gpdfDock {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.16);
+}
+#screenDoc.chrome-hidden .gpdfDock {
+  opacity: 0.92;
+}
+.gpdfDockBtn {
+  height: 36px;
+  min-width: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: rgba(248, 250, 252, 0.9);
+  background: transparent;
+  border: none;
+  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+:root[data-theme="light"] .gpdfDockBtn {
+  color: rgba(15, 23, 42, 0.86);
+}
+.gpdfDockBtn:active {
+  transform: scale(0.95);
+}
+.gpdfDockBtn:hover:not(:disabled),
+.gpdfDockBtn.active {
+  background: rgba(255, 255, 255, 0.1);
+}
+:root[data-theme="light"] .gpdfDockBtn:hover:not(:disabled),
+:root[data-theme="light"] .gpdfDockBtn.active {
+  background: rgba(15, 23, 42, 0.08);
+}
+.gpdfDockBtn.active {
+  color: var(--accent);
+}
+.gpdfDockBtn .ic {
+  width: 16px;
+  height: 16px;
+}
+.gpdfDockPage {
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
-  pointer-events: auto;
-  opacity: 0.62;
-  transition: opacity 180ms ease, background-color 180ms ease;
+  padding: 0 12px;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
 }
-.gpdfPageChip.visible,
-.gpdfPageChip:active {
-  opacity: 1;
-}
-.gpdfPageChip:hover:not(:disabled) {
-  background: rgba(32, 33, 36, 0.96);
-  border-color: rgba(255, 255, 255, 0.28);
-  opacity: 1;
-}
-.gpdfPageChip .chipStar {
+.gpdfDockPage .chipStar {
   color: #fbbf24;
-  margin-right: 4px;
+  margin-right: 2px;
+}
+.gpdfDockReset {
+  background: var(--accent-soft);
+  color: var(--accent);
+  min-width: 40px;
+  padding: 0 9px;
+  margin-left: 2px;
+}
+.gpdfDockReset[hidden] {
+  display: none !important;
+}
+.gpdfDockSep {
+  width: 1px;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+}
+:root[data-theme="light"] .gpdfDockSep {
+  background: rgba(15, 23, 42, 0.12);
 }
 
-/* Eye-comfort Night Invert mode for blinding white JEE screenshots */
+/* Optional manual Night Invert (off by default to preserve original dark/light screenshots) */
 .gpdfFeed.night-invert .gpdfBaseImg,
 .gpdfFeed.night-invert .gpdfSheetBg,
 .gpdfFeed.night-invert .gpdfAnnotCanvas {
@@ -2298,7 +2435,7 @@ body.single-page.view-only #presentationBadge {
   .cardDocPreview { height: 110px; }
   .cardActions { opacity: 1; }
 
-  /* Locked full-viewport Google Drive / PDF Viewer shell (single true scroller, zero blur lag) */
+  /* Locked full-viewport Drawboard-style Reader shell */
   #screenDoc.active {
     position: fixed;
     inset: 0;
@@ -2306,7 +2443,7 @@ body.single-page.view-only #presentationBadge {
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    background: #121316;
+    background: #0f1115;
     z-index: 10;
     animation: none;
   }
@@ -2314,27 +2451,36 @@ body.single-page.view-only #presentationBadge {
     background: #e8eaed;
   }
   #topBar {
-    position: relative;
-    flex-shrink: 0;
-    height: 52px;
-    padding: 0 6px;
-    padding-top: env(safe-area-inset-top, 0px);
-    height: calc(52px + env(safe-area-inset-top, 0px));
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
+    height: calc(48px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 6px 0;
     gap: 4px;
-    background: #202124;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    background: rgba(20, 22, 28, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    transform: translateY(0);
+    transition: transform 190ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease;
+    will-change: transform;
   }
   :root[data-theme="light"] #topBar {
-    background: #ffffff;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.10);
+    background: rgba(255, 255, 255, 0.9);
+    border-bottom: 1px solid rgba(15, 23, 42, 0.09);
+  }
+  #screenDoc.chrome-hidden #topBar {
+    transform: translateY(-100%);
+    opacity: 0;
+    pointer-events: none;
   }
   .docTitleBtn {
     flex: 1 1 auto;
     min-width: 0;
     max-width: none;
-    font-size: 15.5px;
+    font-size: 15px;
     font-weight: 600;
     padding: 4px 6px;
   }
@@ -2348,7 +2494,8 @@ body.single-page.view-only #presentationBadge {
   .pageSidebar,
   #laserOptionsBar,
   #singlePageControls,
-  #presentationBadge {
+  #presentationBadge,
+  #btnFitMode {
     display: none !important;
   }
   .topActions {
@@ -2357,10 +2504,10 @@ body.single-page.view-only #presentationBadge {
   }
   .topActions button {
     padding: 0 9px;
-    height: 36px;
-    min-width: 36px;
+    height: 40px;
+    min-width: 40px;
     font-size: 12px;
-    border-radius: 8px;
+    border-radius: 10px;
     border-color: transparent;
     background: transparent;
     color: var(--text);
@@ -2372,26 +2519,13 @@ body.single-page.view-only #presentationBadge {
   :root[data-theme="light"] .topActions button:hover:not(:disabled) {
     background: rgba(0, 0, 0, 0.06);
   }
-  #btnFitMode {
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    padding: 0 9px;
-    font-weight: 600;
-    color: var(--text-secondary);
-  }
-  :root[data-theme="light"] #btnFitMode {
-    border-color: rgba(0, 0, 0, 0.14);
-  }
-  #btnFitMode.active-fit {
-    background: var(--accent-soft);
-    border-color: var(--accent);
-    color: var(--accent);
-  }
 
-  /* Single true hardware-accelerated Google PDF scroller */
+  /* Single true hardware-accelerated reader scroller */
   .docScroll {
+    position: relative;
     flex: 1 1 auto;
     min-height: 0;
-    height: auto;
+    height: 100%;
     padding: 0;
     margin: 0;
     overflow: auto;
@@ -2399,17 +2533,20 @@ body.single-page.view-only #presentationBadge {
     overscroll-behavior: contain;
     overflow-anchor: none;
     touch-action: pan-x pan-y pinch-zoom;
-    background: #121316;
+    background: #0f1115;
+  }
+  .docScroll.is-swipe-host {
+    overflow: hidden;
   }
   :root[data-theme="light"] .docScroll {
     background: #e8eaed;
   }
   .noPages {
-    margin: 32px 16px;
+    margin: 80px 16px 32px;
     padding: 56px 20px;
   }
   #toast {
-    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
   .modalCard { padding: 18px; }
 }

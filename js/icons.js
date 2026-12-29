@@ -50,6 +50,10 @@ const PATHS = {
   starFilled: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" fill="currentColor"/>',
   rotateCw: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
   contrast: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/>',
+  scrollView: '<rect x="5" y="3" width="14" height="7" rx="1.5"/><rect x="5" y="14" width="14" height="7" rx="1.5"/>',
+  swipeView: '<rect x="6" y="4" width="12" height="16" rx="1.5"/><path d="M2 8v8M22 8v8"/>',
+  fitSmart: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
+  fullCanvas: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7" y="7" width="8" height="10" rx="1"/>',
 };
 
 export function icon(name, sizeClass = '') {
