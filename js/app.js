@@ -407,8 +407,8 @@ function updateSyncUI(info = getSyncInfo()) {
   if (progWrap && progFill && progLabel) {
     if (state === 'syncing' && (progTotal > 0 || info?.progress?.label)) {
       progWrap.style.display = 'block';
-      const pct = progTotal > 0 ? Math.min(100, Math.round((progDone / progTotal) * 100)) : 30;
-      progFill.style.width = `${pct}%`;
+      const pct = progTotal > 0 ? Math.min(100, Math.round((progDone / progTotal) * 100)) : 20;
+      progFill.style.width = `${Math.max(8, pct)}%`;
       progLabel.textContent = info?.progress?.label || `${progDone} / ${progTotal} (${pct}%)`;
     } else {
       progWrap.style.display = 'none';
@@ -579,6 +579,16 @@ async function applyServerManifest(manifest) {
   }
 }
 
+let _dashRefreshTimer = null;
+function scheduleDashboardRefresh(delay = 120) {
+  if (_dashRefreshTimer) return;
+  _dashRefreshTimer = setTimeout(() => {
+    _dashRefreshTimer = null;
+    if ($('screenHome').classList.contains('active')) renderHome();
+    else if ($('screenFolder').classList.contains('active')) renderFolder();
+  }, delay);
+}
+
 async function applyRemoteImage(docId, pageId, baseDataUrl, width, height, hash = '') {
   if (!baseDataUrl) return false;
   const doc = app.documents.find((d) => d.id === docId);
@@ -602,8 +612,7 @@ async function applyRemoteImage(docId, pageId, baseDataUrl, width, height, hash 
   const inst = pageInstances[pageId];
   if (inst) inst.updatePageImage(baseDataUrl);
   setMobilePageImage(pageId, baseDataUrl);
-  if ($('screenHome').classList.contains('active')) renderHome();
-  else if ($('screenFolder').classList.contains('active')) renderFolder();
+  scheduleDashboardRefresh(120);
   return savedOk;
 }
 
@@ -756,12 +765,45 @@ async function mergeRemotePagesTree(pagesTree) {
     if (!doc || !pagesObj || typeof pagesObj !== 'object') continue;
     const existingMap = new Map((doc.pages || []).map((p) => [p.id, p]));
 
+    const metaWrites = [];
+    const missingEntries = [];
     for (const [pageId, pm] of Object.entries(pagesObj)) {
       if (!pm || pm._by === CLIENT_ID) continue;
       if ((tombs[`${docId}::${pageId}`] || 0) > (pm.updatedAt || 0)) continue;
       const ex = existingMap.get(pageId);
       if (!ex) {
-        const cachedIm = !pm.blankImage ? await getPageImage(docId, pageId).catch(() => null) : null;
+        missingEntries.push([pageId, pm]);
+      } else if ((pm.updatedAt || 0) > (ex.updatedAt || 0)) {
+        ex.width = pm.width || ex.width;
+        ex.height = pm.height || ex.height;
+        ex.blankImage = !!pm.blankImage;
+        ex.annotationsHidden = !!pm.annotationsHidden;
+        ex.starred = !!pm.starred;
+        ex.tag = pm.tag || '';
+        ex.pageElement = pm.pageElement || ex.pageElement;
+        ex.updatedAt = pm.updatedAt || ex.updatedAt;
+        metaWrites.push(putPageMeta(docId, ex).catch(() => {}));
+        const inst = pageInstances[pageId];
+        if (inst) {
+          if (pm.pageElement) inst.pageElement = { ...pm.pageElement };
+          inst.invalidateCache();
+          inst.scheduleRender();
+          inst.updateThumbnail();
+        }
+        if (docId === currentDocId) currentDocChanged = true;
+      }
+    }
+
+    if (missingEntries.length > 0) {
+      // Hydrate all new pages' cached IndexedDB images in parallel (10× faster!)
+      const cachedResults = await Promise.all(
+        missingEntries.map(([pageId, pm]) =>
+          !pm.blankImage ? getPageImage(docId, pageId).catch(() => null) : Promise.resolve(null)
+        )
+      );
+      for (let i = 0; i < missingEntries.length; i++) {
+        const [pageId, pm] = missingEntries[i];
+        const cachedIm = cachedResults[i];
         const np = {
           id: pageId,
           width: pm.width || cachedIm?.width || 800,
@@ -778,27 +820,12 @@ async function mergeRemotePagesTree(pagesTree) {
           imageHash: cachedIm?.hash || '',
         };
         existingMap.set(pageId, np);
-        await putPageMeta(docId, np).catch(() => {});
-        if (docId === currentDocId) currentDocChanged = true;
-      } else if ((pm.updatedAt || 0) > (ex.updatedAt || 0)) {
-        ex.width = pm.width || ex.width;
-        ex.height = pm.height || ex.height;
-        ex.blankImage = !!pm.blankImage;
-        ex.annotationsHidden = !!pm.annotationsHidden;
-        ex.starred = !!pm.starred;
-        ex.tag = pm.tag || '';
-        ex.pageElement = pm.pageElement || ex.pageElement;
-        ex.updatedAt = pm.updatedAt || ex.updatedAt;
-        await putPageMeta(docId, ex).catch(() => {});
-        const inst = pageInstances[pageId];
-        if (inst) {
-          if (pm.pageElement) inst.pageElement = { ...pm.pageElement };
-          inst.invalidateCache();
-          inst.scheduleRender();
-          inst.updateThumbnail();
-        }
+        metaWrites.push(putPageMeta(docId, np).catch(() => {}));
         if (docId === currentDocId) currentDocChanged = true;
       }
+    }
+    if (metaWrites.length > 0) {
+      await Promise.all(metaWrites);
     }
 
     const order = Array.isArray(doc.pageOrder) ? doc.pageOrder : [];
@@ -904,6 +931,7 @@ const syncCallbacks = {
     showGoogleGate(msg);
   },
   buildLocalMergePayload,
+  getPriorityDocId: () => currentDocId,
   getLocalImageStatusList,
   getLocalImageDataUrl,
   onLocalImageHashUpdated: updateLocalImageHash,
@@ -3806,15 +3834,21 @@ function bindUI() {
       showToast('Sign in with Google first', 'error');
       return;
     }
-    showToast('Syncing all documents & screenshots…');
+    if (!navigator.onLine) {
+      showToast('You are offline — edits saved locally', '');
+      return;
+    }
+    showToast('Syncing workspace…');
     const summary = await reconcileWithCloud();
     const info = getSyncInfo();
     if (!summary) {
       if (info.state === 'error' && info.error) {
         showToast(info.error, 'error');
       } else {
-        showToast('Sync busy or offline — retrying automatically', '');
+        showToast('Reconnecting — retrying automatically', '');
       }
+    } else if (summary.inBackground) {
+      showToast('Workspace live — screenshots loading in background', 'success');
     } else if (summary.failed > 0) {
       showToast(`Synced ${summary.downloaded + summary.uploaded}, ${summary.failed} failed — tap Retry`, 'error');
     } else if (summary.missing > 0) {

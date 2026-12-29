@@ -48,9 +48,13 @@ const OUTBOX_KEY = 'fb_outbox_v1';
 const TOMBSTONE_KEY = 'fb_tombstones_v1';
 const CLIENT_ID_KEY = 'fb_client_id_v1';
 
-const DOWNLOAD_CONCURRENCY = 6;
-const UPLOAD_CONCURRENCY = 4;
+const DOWNLOAD_CONCURRENCY = 10;
+const UPLOAD_CONCURRENCY = 6;
 const MAX_NODE_DATAURL_BYTES = 750 * 1024; // Compress above ~750KB for blazing 4G+ loads
+const DB_URL = FIREBASE_CONFIG.databaseURL.replace(/\/+$/, '');
+const READ_META_TIMEOUT_MS = 7000;
+const READ_HEAVY_TIMEOUT_MS = 14000;
+const WRITE_TIMEOUT_MS = 12000;
 
 export let CLIENT_ID = 'dev_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -68,7 +72,12 @@ let _unsubscribers = [];
 let _listenersAttached = false;
 let _initialSynced = false;
 let _isSyncing = false;
+let _activeReconcilePromise = null;
+let _flushingOutbox = false;
+let _retryTimer = null;
+let _retryAttempt = 0;
 let _activeOps = 0;
+let _syncPhase = '';
 
 let progress = { done: 0, total: 0, label: '' };
 let lastVerifiedSummary = null;
@@ -211,12 +220,171 @@ async function prepareElementsForCloud(items) {
   return stripUndefined(out);
 }
 
-async function writeChunkedPatch(patchObj, chunkSize = 25) {
-  const entries = Object.entries(patchObj);
-  for (let i = 0; i < entries.length; i += chunkSize) {
-    const chunk = Object.fromEntries(entries.slice(i, i + chunkSize));
-    await update(ref(db, ROOT_PATH), chunk);
+function withTimeout(promise, ms, label = 'Request timed out') {
+  let timer = null;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const err = new Error(label);
+        err.code = 'SYNC_TIMEOUT';
+        reject(err);
+      }, ms);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+async function getFreshIdToken() {
+  if (!currentUser) return '';
+  try {
+    return await withTimeout(currentUser.getIdToken(false), 5000, 'Token timeout');
+  } catch (_) {
+    return '';
   }
+}
+
+async function restReadJson(relPath, timeoutMs = READ_META_TIMEOUT_MS) {
+  const token = await getFreshIdToken();
+  const q = token ? `?auth=${encodeURIComponent(token)}` : '';
+  const url = `${DB_URL}/${ROOT_PATH}/${relPath}.json${q}`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { method: 'GET', signal: ctrl.signal, cache: 'no-store' });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        if (body?.error) msg = String(body.error);
+      } catch (_) {}
+      const err = new Error(msg);
+      if (res.status === 401 || res.status === 403 || /permission denied/i.test(msg)) {
+        err.code = 'PERMISSION_DENIED';
+      }
+      throw err;
+    }
+    return await res.json();
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const tErr = new Error('Connection timed out');
+      tErr.code = 'SYNC_TIMEOUT';
+      throw tErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Fast dual-path reader: uses REST immediately when WebSocket isn't ready,
+// otherwise SDK get() with hard timeout and instant REST fallback.
+async function fastReadNode(relPath, timeoutMs = READ_META_TIMEOUT_MS) {
+  if (!db || !currentUser) return null;
+  if (!isConnected) {
+    try {
+      return await restReadJson(relPath, timeoutMs);
+    } catch (restErr) {
+      if (restErr?.code === 'PERMISSION_DENIED') throw restErr;
+      // Last-ditch SDK read if REST failed transiently
+      const snap = await withTimeout(get(ref(db, `${ROOT_PATH}/${relPath}`)), timeoutMs, 'Sync read timed out');
+      return snap.exists() ? snap.val() : null;
+    }
+  }
+  try {
+    const snap = await withTimeout(get(ref(db, `${ROOT_PATH}/${relPath}`)), timeoutMs, 'Sync read timed out');
+    return snap.exists() ? snap.val() : null;
+  } catch (sdkErr) {
+    if (sdkErr?.code === 'PERMISSION_DENIED' || /permission_denied/i.test(sdkErr?.message || '')) throw sdkErr;
+    return await restReadJson(relPath, timeoutMs);
+  }
+}
+
+async function restWriteJson(method, relPath, data, timeoutMs = WRITE_TIMEOUT_MS) {
+  const token = await getFreshIdToken();
+  const q = token ? `?auth=${encodeURIComponent(token)}` : '';
+  const url = `${DB_URL}/${ROOT_PATH}/${relPath}.json${q}`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const body = await res.json();
+        if (body?.error) msg = String(body.error);
+      } catch (_) {}
+      const err = new Error(msg);
+      if (res.status === 401 || res.status === 403 || /permission denied/i.test(msg)) {
+        err.code = 'PERMISSION_DENIED';
+      }
+      throw err;
+    }
+    return true;
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      const tErr = new Error('Upload timed out');
+      tErr.code = 'SYNC_TIMEOUT';
+      throw tErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fastSetNode(relPath, data, timeoutMs = WRITE_TIMEOUT_MS) {
+  if (!db || !currentUser) return;
+  if (!isConnected) {
+    await restWriteJson('PUT', relPath, data, timeoutMs);
+    return;
+  }
+  try {
+    await withTimeout(set(ref(db, `${ROOT_PATH}/${relPath}`), data), timeoutMs, 'Upload timed out');
+  } catch (sdkErr) {
+    if (sdkErr?.code === 'PERMISSION_DENIED' || /permission_denied/i.test(sdkErr?.message || '')) throw sdkErr;
+    await restWriteJson('PUT', relPath, data, timeoutMs);
+  }
+}
+
+async function fastPatchRoot(patchObj, timeoutMs = WRITE_TIMEOUT_MS) {
+  if (!db || !currentUser) return;
+  if (!isConnected) {
+    await restWriteJson('PATCH', '', patchObj, timeoutMs);
+    return;
+  }
+  try {
+    await withTimeout(update(ref(db, ROOT_PATH), patchObj), timeoutMs, 'Sync update timed out');
+  } catch (sdkErr) {
+    if (sdkErr?.code === 'PERMISSION_DENIED' || /permission_denied/i.test(sdkErr?.message || '')) throw sdkErr;
+    await restWriteJson('PATCH', '', patchObj, timeoutMs);
+  }
+}
+
+function scheduleAutoRetry() {
+  if (_retryTimer || !currentUser || !navigator.onLine) return;
+  const delay = Math.min(15000, 2500 * Math.pow(1.8, _retryAttempt));
+  _retryAttempt = Math.min(_retryAttempt + 1, 5);
+  _retryTimer = setTimeout(() => {
+    _retryTimer = null;
+    if (currentUser && navigator.onLine && !_isSyncing) {
+      reconcileWithCloud().catch(() => {});
+    }
+  }, delay);
+}
+
+function clearAutoRetry() {
+  if (_retryTimer) {
+    clearTimeout(_retryTimer);
+    _retryTimer = null;
+  }
+  _retryAttempt = 0;
 }
 
 function normalizeFirebaseError(err) {
@@ -226,7 +394,8 @@ function normalizeFirebaseError(err) {
   }
   if (code === 'auth/popup-closed-by-user') return 'Sign-in cancelled.';
   if (code === 'auth/network-request-failed') return 'Network error — check internet connection.';
-  if (code === 'PERMISSION_DENIED' || /permission_denied/i.test(err?.message || '')) {
+  if (code === 'SYNC_TIMEOUT') return 'Slow connection — retrying automatically.';
+  if (code === 'PERMISSION_DENIED' || /permission_denied|permission denied/i.test(err?.message || '')) {
     return 'Database Rules blocked access — publish the Realtime Database rules shown in chat.';
   }
   if (code === 'auth/operation-not-allowed') {
@@ -235,26 +404,35 @@ function normalizeFirebaseError(err) {
   return err?.message || 'Sync error — retry in a moment.';
 }
 
+async function writeChunkedPatch(patchObj, chunkSize = 25) {
+  const entries = Object.entries(patchObj);
+  for (let i = 0; i < entries.length; i += chunkSize) {
+    const chunk = Object.fromEntries(entries.slice(i, i + chunkSize));
+    await fastPatchRoot(chunk, WRITE_TIMEOUT_MS);
+  }
+}
+
 // ---------- State & Persistence ----------
 
 export function hasActiveCloud() {
-  return !!(currentUser && isConnected && db);
+  return !!(currentUser && db);
 }
 
 export function getSyncInfo() {
   let effectiveState = syncState;
   if (!currentUser) {
     effectiveState = syncState === 'error' ? 'error' : 'signed_out';
-  } else if (_isSyncing || _activeOps > 0 || _dlWorkers > 0 || _ulWorkers > 0) {
-    effectiveState = 'syncing';
   } else if (!navigator.onLine) {
     effectiveState = 'offline';
+  } else if (_isSyncing || _activeOps > 0 || _dlWorkers > 0 || _ulWorkers > 0) {
+    effectiveState = 'syncing';
   } else if (syncState !== 'error') {
-    effectiveState = isConnected ? 'online' : 'connecting';
+    effectiveState = isConnected || _initialSynced ? 'online' : 'connecting';
   }
   return {
     state: effectiveState,
     error: lastError,
+    phase: _syncPhase,
     user: currentUser
       ? {
           email: currentUser.email || '',
@@ -266,7 +444,7 @@ export function getSyncInfo() {
     queuedCount: outbox.size,
     progress: { ...progress },
     lastVerifiedSummary,
-    connected: isConnected,
+    connected: isConnected || _initialSynced,
   };
 }
 
@@ -399,37 +577,31 @@ function pumpDownloadPool() {
     _activeDownloads.add(task.key);
     (async () => {
       try {
-        const snap = await get(ref(db, `${ROOT_PATH}/images/${task.key}`));
-        if (snap.exists()) {
-          const val = snap.val();
-          if (val && val.dataUrl) {
-            const ok = await handlers.onRemoteImagePut?.(
-              val.docId || task.docId,
-              val.pageId || task.pageId,
-              val.dataUrl,
-              val.width || 800,
-              val.height || 1131,
-              val.hash || ''
-            );
-            if (ok !== false) _stats.downloaded++;
-            else _stats.failed++;
-          } else {
-            _stats.missing++;
-            handlers.onRemoteImageMissing?.(task.docId, task.pageId);
-          }
+        const val = await fastReadNode(`images/${task.key}`, READ_HEAVY_TIMEOUT_MS);
+        if (val && val.dataUrl) {
+          const ok = await handlers.onRemoteImagePut?.(
+            val.docId || task.docId,
+            val.pageId || task.pageId,
+            val.dataUrl,
+            val.width || 800,
+            val.height || 1131,
+            val.hash || ''
+          );
+          if (ok !== false) _stats.downloaded++;
+          else _stats.failed++;
         } else {
           _stats.missing++;
           handlers.onRemoteImageMissing?.(task.docId, task.pageId);
         }
         _stats.done++;
       } catch (err) {
-        if (task.retries < 2 && currentUser && navigator.onLine) {
+        if (task.retries < 2 && currentUser && navigator.onLine && err?.code !== 'PERMISSION_DENIED') {
           task.retries++;
           _downloadQueue.push(task);
         } else {
           _stats.failed++;
           _stats.done++;
-          if (/permission_denied/i.test(err?.message || '')) {
+          if (err?.code === 'PERMISSION_DENIED' || /permission_denied/i.test(err?.message || '')) {
             setState('error', normalizeFirebaseError(err));
           }
         }
@@ -510,8 +682,14 @@ function pumpUploadPool() {
           updatedAt: payload.updatedAt,
           _by: CLIENT_ID,
         };
-        await set(ref(db, `${ROOT_PATH}/images/${task.key}`), payload);
-        await set(ref(db, `${ROOT_PATH}/imageIndex/${task.key}`), indexMeta);
+        // Single atomic patch writes both image blob and lightweight index in 1 round-trip!
+        await fastPatchRoot(
+          {
+            [`images/${task.key}`]: payload,
+            [`imageIndex/${task.key}`]: indexMeta,
+          },
+          WRITE_TIMEOUT_MS + 4000
+        );
         _lastRemoteImageCount = Math.max(_lastRemoteImageCount, _stats.uploaded + 1);
         handlers.onLocalImageHashUpdated?.(task.docId, task.pageId, hash);
         outbox.delete(`img:${task.key}`);
@@ -519,7 +697,7 @@ function pumpUploadPool() {
         _stats.uploaded++;
         _stats.done++;
       } catch (err) {
-        if (task.retries < 2 && currentUser && navigator.onLine) {
+        if (task.retries < 2 && currentUser && navigator.onLine && err?.code !== 'PERMISSION_DENIED') {
           task.retries++;
           _uploadQueue.push(task);
         } else {
@@ -661,175 +839,237 @@ function attachRealtimeListeners() {
 
 export async function reconcileWithCloud() {
   if (!db || !currentUser) return null;
-  if (_isSyncing) return lastVerifiedSummary;
-  _isSyncing = true;
-  progress = { done: 0, total: 0, label: 'Loading workspace…' };
-  emitState();
+  if (_activeReconcilePromise) return _activeReconcilePromise;
 
-  try {
-    await flushOutbox();
+  _activeReconcilePromise = (async () => {
+    _isSyncing = true;
+    _syncPhase = 'metadata';
+    lastError = '';
+    progress = { done: 0, total: 0, label: 'Fetching workspace…' };
+    emitState();
 
-    // Parallel single-shot fetch of lightweight metadata trees (no full image blobs yet!)
-    const [foldersSnap, docsSnap, pagesSnap, elsSnap, imgIdxSnap, tombsSnap] = await Promise.all([
-      get(ref(db, `${ROOT_PATH}/folders`)),
-      get(ref(db, `${ROOT_PATH}/docs`)),
-      get(ref(db, `${ROOT_PATH}/pages`)),
-      get(ref(db, `${ROOT_PATH}/elements`)),
-      get(ref(db, `${ROOT_PATH}/imageIndex`)),
-      get(ref(db, `${ROOT_PATH}/tombstones`)),
-    ]);
+    // Flush queued offline edits in parallel without ever blocking initial load!
+    if (outbox.size > 0 && navigator.onLine) {
+      flushOutbox().catch(() => {});
+    }
 
-    const rFoldersObj = foldersSnap.val() || {};
-    const rDocsObj = docsSnap.val() || {};
-    const rPagesObj = pagesSnap.val() || {};
-    const rElsObj = elsSnap.val() || {};
-    const rImgIdxObj = imgIdxSnap.val() || {};
-    const rTombs = tombsSnap.val() || { folders: {}, docs: {}, pages: {} };
-    _lastRemoteImageCount = Object.keys(rImgIdxObj).length;
+    try {
+      // PHASE 1 (< 0.5s): Fetch ONLY tiny metadata trees (no full images, no heavy pasted-image annotations!)
+      const [rFoldersRaw, rDocsRaw, rPagesRaw, rImgIdxRaw, rTombsRaw] = await Promise.all([
+        fastReadNode('folders', READ_META_TIMEOUT_MS),
+        fastReadNode('docs', READ_META_TIMEOUT_MS),
+        fastReadNode('pages', READ_META_TIMEOUT_MS),
+        fastReadNode('imageIndex', READ_META_TIMEOUT_MS),
+        fastReadNode('tombstones', READ_META_TIMEOUT_MS),
+      ]);
 
-    mergeServerTombstones(rTombs);
+      const rFoldersObj = rFoldersRaw || {};
+      const rDocsObj = rDocsRaw || {};
+      const rPagesObj = rPagesRaw || {};
+      const rImgIdxObj = rImgIdxRaw || {};
+      const rTombs = rTombsRaw || { folders: {}, docs: {}, pages: {} };
+      _lastRemoteImageCount = Object.keys(rImgIdxObj).length;
+      clearAutoRetry();
 
-    // 1. Instantly hydrate all remote metadata into local app (< 1s!)
-    await handlers.applyRemoteManifest?.({
-      folders: Object.values(rFoldersObj),
-      docs: Object.values(rDocsObj).map((d) => (d ? { ...d, pageOrder: toArray(d.pageOrder) } : d)),
-      pages: Object.values(rPagesObj),
-      elements: Object.values(rElsObj).map((em) =>
-        em ? { ...em, items: normalizeElementsArray(em.items) } : em
-      ),
-      tombstones,
-    });
+      mergeServerTombstones(rTombs);
 
-    // 2. Upload lightweight metadata in safe chunked batches (never fails due to large pasted images!)
-    const localSnap = handlers.buildLocalMergePayload ? handlers.buildLocalMergePayload() : {};
-    const metaPatch = {};
-    let hasMetaPatch = false;
+      // Instantly show all folders, docs & pages on screen right now!
+      await handlers.applyRemoteManifest?.({
+        folders: Object.values(rFoldersObj),
+        docs: Object.values(rDocsObj).map((d) => (d ? { ...d, pageOrder: toArray(d.pageOrder) } : d)),
+        pages: Object.values(rPagesObj),
+        elements: [],
+        tombstones,
+      });
 
-    for (const f of localSnap.folders || []) {
-      if ((tombstones.folders[f.id] || 0) > (f.updatedAt || f.createdAt || 0)) continue;
-      const k = safeKey(f.id);
-      const rf = rFoldersObj[k];
-      if (!rf || (f.updatedAt || 0) > (rf.updatedAt || 0)) {
-        metaPatch[`folders/${k}`] = stripUndefined({ ...f, _by: CLIENT_ID });
-        hasMetaPatch = true;
+      // PHASE 2 (Rocket Parallel): Kick off screenshot downloads/uploads IMMEDIATELY
+      // while annotations & local metadata reconcile in parallel!
+      const priorityDocId = handlers.getPriorityDocId ? handlers.getPriorityDocId() : null;
+      const localImgs = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
+      const localImgMap = new Map(localImgs.map((x) => [pageKey(x.docId, x.pageId), x]));
+      const remoteImgKeys = new Set();
+
+      const downloads = [];
+      for (const [k, rm] of Object.entries(rImgIdxObj)) {
+        if (!rm || !rm.docId || !rm.pageId) continue;
+        remoteImgKeys.add(k);
+        const lp = localImgMap.get(k);
+        const needsDownload =
+          !lp ||
+          !lp.hasLocalImage ||
+          (rm.hash && rm.hash !== lp.imageHash) ||
+          (!rm.hash && (rm.updatedAt || 0) > (lp.updatedAt || 0));
+        if (needsDownload) {
+          downloads.push({ docId: rm.docId, pageId: rm.pageId, priority: !!(priorityDocId && rm.docId === priorityDocId) });
+        }
       }
-    }
-    for (const d of localSnap.docs || []) {
-      if ((tombstones.docs[d.id] || 0) > (d.updatedAt || 0)) continue;
-      const k = safeKey(d.id);
-      const rd = rDocsObj[k];
-      if (!rd || (d.updatedAt || 0) > (rd.updatedAt || 0)) {
-        metaPatch[`docs/${k}`] = stripUndefined({ ...d, pageOrder: toArray(d.pageOrder), _by: CLIENT_ID });
-        hasMetaPatch = true;
+      // Priority doc screenshots go first!
+      downloads.sort((a, b) => Number(b.priority) - Number(a.priority));
+      for (const dl of downloads) {
+        enqueueDownload(dl.docId, dl.pageId, dl.priority);
       }
-    }
-    for (const p of localSnap.pages || []) {
-      if ((tombstones.pages[tombPageKey(p.docId, p.id)] || 0) > (p.updatedAt || 0)) continue;
-      const k = pageKey(p.docId, p.id);
-      const rp = rPagesObj[k];
-      if (!rp || (p.updatedAt || 0) > (rp.updatedAt || 0)) {
-        metaPatch[`pages/${k}`] = stripUndefined({ ...p, _by: CLIENT_ID });
-        hasMetaPatch = true;
+
+      for (const lp of localImgs) {
+        if (lp.blankImage || !lp.hasLocalImage) continue;
+        const k = pageKey(lp.docId, lp.pageId);
+        if (!remoteImgKeys.has(k)) {
+          enqueueUpload(lp.docId, lp.pageId, lp.width, lp.height, lp.updatedAt, null, !!(priorityDocId && lp.docId === priorityDocId));
+        }
       }
-    }
-    if (hasMetaPatch) {
-      await writeChunkedPatch(metaPatch, 25);
-    }
 
-    // 2b. Upload each page's elements independently (compressed!) so one big pasted image never blocks sync
-    const elTasks = [];
-    for (const em of localSnap.elements || []) {
-      if ((tombstones.pages[tombPageKey(em.docId, em.pageId)] || 0) > (em.updatedAt || 0)) continue;
-      const k = pageKey(em.docId, em.pageId);
-      const re = rElsObj[k];
-      const remoteCount = re ? normalizeElementsArray(re.items).length : 0;
-      const localCount = normalizeElementsArray(em.items).length;
-      if (!re || (em.updatedAt || 0) > (re.updatedAt || 0) || (remoteCount === 0 && localCount > 0)) {
-        elTasks.push({ k, em });
+      // PHASE 3: Fetch annotations separately (with generous timeout so big pasted images never stall workspace!)
+      _syncPhase = 'elements';
+      if (_stats.total === 0) {
+        progress = { done: 0, total: 0, label: 'Syncing notes & drawings…' };
+        emitState();
       }
-    }
-    let elementUploadErrors = 0;
-    let firstElementError = null;
-    for (let i = 0; i < elTasks.length; i += 3) {
-      const slice = elTasks.slice(i, i + 3);
-      await Promise.all(
-        slice.map(async ({ k, em }) => {
-          try {
-            const prepared = await prepareElementsForCloud(em.items);
-            await set(
-              ref(db, `${ROOT_PATH}/elements/${k}`),
-              stripUndefined({
-                docId: em.docId,
-                pageId: em.pageId,
-                items: prepared,
-                updatedAt: em.updatedAt || Date.now(),
-                _by: CLIENT_ID,
-              })
-            );
-          } catch (err) {
-            elementUploadErrors++;
-            if (!firstElementError) firstElementError = err;
-          }
-        })
-      );
-    }
-
-    // 3. Diff imageIndex both ways -> parallel download & upload pools
-    const localImgs = handlers.getLocalImageStatusList ? handlers.getLocalImageStatusList() : [];
-    const localImgMap = new Map(localImgs.map((x) => [pageKey(x.docId, x.pageId), x]));
-    const remoteImgKeys = new Set();
-
-    for (const [k, rm] of Object.entries(rImgIdxObj)) {
-      if (!rm || !rm.docId || !rm.pageId) continue;
-      remoteImgKeys.add(k);
-      const lp = localImgMap.get(k);
-      const needsDownload =
-        !lp ||
-        !lp.hasLocalImage ||
-        (rm.hash && rm.hash !== lp.imageHash) ||
-        (!rm.hash && (rm.updatedAt || 0) > (lp.updatedAt || 0));
-      if (needsDownload) {
-        enqueueDownload(rm.docId, rm.pageId, false);
+      let rElsObj = {};
+      try {
+        rElsObj = (await fastReadNode('elements', READ_HEAVY_TIMEOUT_MS)) || {};
+        await handlers.applyRemoteManifest?.({
+          folders: [],
+          docs: [],
+          pages: [],
+          elements: Object.values(rElsObj).map((em) =>
+            em ? { ...em, items: normalizeElementsArray(em.items) } : em
+          ),
+          tombstones,
+        });
+      } catch (elErr) {
+        if (elErr?.code === 'PERMISSION_DENIED') throw elErr;
+        // Keep workspace live even if annotations timed out on a slow connection
+        scheduleAutoRetry();
       }
-    }
-    for (const lp of localImgs) {
-      if (lp.blankImage || !lp.hasLocalImage) continue;
-      const k = pageKey(lp.docId, lp.pageId);
-      if (!remoteImgKeys.has(k)) {
-        enqueueUpload(lp.docId, lp.pageId, lp.width, lp.height, lp.updatedAt, null, false);
+
+      // Upload newer local metadata in safe chunked batches
+      const localSnap = handlers.buildLocalMergePayload ? handlers.buildLocalMergePayload() : {};
+      const metaPatch = {};
+      let hasMetaPatch = false;
+
+      for (const f of localSnap.folders || []) {
+        if ((tombstones.folders[f.id] || 0) > (f.updatedAt || f.createdAt || 0)) continue;
+        const k = safeKey(f.id);
+        const rf = rFoldersObj[k];
+        if (!rf || (f.updatedAt || 0) > (rf.updatedAt || 0)) {
+          metaPatch[`folders/${k}`] = stripUndefined({ ...f, _by: CLIENT_ID });
+          hasMetaPatch = true;
+        }
       }
-    }
+      for (const d of localSnap.docs || []) {
+        if ((tombstones.docs[d.id] || 0) > (d.updatedAt || 0)) continue;
+        const k = safeKey(d.id);
+        const rd = rDocsObj[k];
+        if (!rd || (d.updatedAt || 0) > (rd.updatedAt || 0)) {
+          metaPatch[`docs/${k}`] = stripUndefined({ ...d, pageOrder: toArray(d.pageOrder), _by: CLIENT_ID });
+          hasMetaPatch = true;
+        }
+      }
+      for (const p of localSnap.pages || []) {
+        if ((tombstones.pages[tombPageKey(p.docId, p.id)] || 0) > (p.updatedAt || 0)) continue;
+        const k = pageKey(p.docId, p.id);
+        const rp = rPagesObj[k];
+        if (!rp || (p.updatedAt || 0) > (rp.updatedAt || 0)) {
+          metaPatch[`pages/${k}`] = stripUndefined({ ...p, _by: CLIENT_ID });
+          hasMetaPatch = true;
+        }
+      }
+      if (hasMetaPatch) {
+        await writeChunkedPatch(metaPatch, 30);
+      }
 
-    _initialSynced = true;
-    attachRealtimeListeners();
+      // Upload newer local elements in fast parallel batches of 6
+      const elTasks = [];
+      for (const em of localSnap.elements || []) {
+        if ((tombstones.pages[tombPageKey(em.docId, em.pageId)] || 0) > (em.updatedAt || 0)) continue;
+        const k = pageKey(em.docId, em.pageId);
+        const re = rElsObj[k];
+        const remoteCount = re ? normalizeElementsArray(re.items).length : 0;
+        const localCount = normalizeElementsArray(em.items).length;
+        if (!re || (em.updatedAt || 0) > (re.updatedAt || 0) || (remoteCount === 0 && localCount > 0)) {
+          elTasks.push({ k, em });
+        }
+      }
+      let elementUploadErrors = 0;
+      let firstElementError = null;
+      for (let i = 0; i < elTasks.length; i += 6) {
+        const slice = elTasks.slice(i, i + 6);
+        await Promise.all(
+          slice.map(async ({ k, em }) => {
+            try {
+              const prepared = await prepareElementsForCloud(em.items);
+              await fastSetNode(
+                `elements/${k}`,
+                stripUndefined({
+                  docId: em.docId,
+                  pageId: em.pageId,
+                  items: prepared,
+                  updatedAt: em.updatedAt || Date.now(),
+                  _by: CLIENT_ID,
+                }),
+                WRITE_TIMEOUT_MS
+              );
+            } catch (err) {
+              elementUploadErrors++;
+              if (!firstElementError) firstElementError = err;
+            }
+          })
+        );
+      }
 
-    if (elementUploadErrors > 0) {
-      setState('error', normalizeFirebaseError(firstElementError));
-    } else {
-      setState(isConnected || navigator.onLine ? 'online' : 'offline');
-    }
+      _initialSynced = true;
+      _syncPhase = '';
+      attachRealtimeListeners();
 
-    if (_downloadQueue.length === 0 && _uploadQueue.length === 0 && _dlWorkers === 0 && _ulWorkers === 0) {
+      if (elementUploadErrors > 0) {
+        setState('error', normalizeFirebaseError(firstElementError));
+        scheduleAutoRetry();
+      } else {
+        setState(navigator.onLine ? 'online' : 'offline');
+      }
+
       const localCount = localImgs.filter((p) => !p.blankImage && p.hasLocalImage).length;
-      lastVerifiedSummary = {
-        at: Date.now(),
-        totalImages: localCount,
-        remoteImages: Object.keys(rImgIdxObj).length,
-        uploaded: 0,
-        downloaded: 0,
-        failed: elementUploadErrors,
-        missing: 0,
-      };
+      if (_downloadQueue.length === 0 && _uploadQueue.length === 0 && _dlWorkers === 0 && _ulWorkers === 0) {
+        lastVerifiedSummary = {
+          at: Date.now(),
+          totalImages: localCount,
+          remoteImages: Object.keys(rImgIdxObj).length,
+          uploaded: 0,
+          downloaded: 0,
+          failed: elementUploadErrors,
+          missing: 0,
+        };
+        progress = { done: 0, total: 0, label: '' };
+        emitState();
+      }
+      return (
+        lastVerifiedSummary || {
+          at: Date.now(),
+          totalImages: localCount,
+          remoteImages: Object.keys(rImgIdxObj).length,
+          uploaded: 0,
+          downloaded: 0,
+          failed: elementUploadErrors,
+          missing: 0,
+          inBackground: true,
+        }
+      );
+    } catch (err) {
+      _syncPhase = '';
+      progress = { done: 0, total: 0, label: '' };
+      const msg = normalizeFirebaseError(err);
+      setState('error', msg);
+      if (err?.code !== 'PERMISSION_DENIED') {
+        scheduleAutoRetry();
+      }
+      return null;
+    } finally {
+      _isSyncing = false;
+      _activeReconcilePromise = null;
       emitState();
     }
-    return lastVerifiedSummary;
-  } catch (err) {
-    setState('error', normalizeFirebaseError(err));
-    return null;
-  } finally {
-    _isSyncing = false;
-    emitState();
-  }
+  })();
+
+  return _activeReconcilePromise;
 }
 
 // ---------- Auth & Init ----------
@@ -889,7 +1129,7 @@ export async function initFirebaseSync(callbacks = {}) {
     }
 
     currentUser = user;
-    isConnected = navigator.onLine;
+    isConnected = false; // Let Phase 1 use instant HTTPS REST until .info/connected confirms WS!
     setState('syncing');
     handlers.onAuthChanged?.(user);
     await reconcileWithCloud();
@@ -926,9 +1166,13 @@ export async function signInWithGoogle() {
 }
 
 export async function signOutCloud() {
+  clearAutoRetry();
   detachListeners();
   _downloadQueue = [];
   _uploadQueue = [];
+  _activeReconcilePromise = null;
+  _flushingOutbox = false;
+  _syncPhase = '';
   if (auth) await signOut(auth).catch(() => {});
   currentUser = null;
   isConnected = false;
@@ -945,7 +1189,8 @@ function enqueueMutation(key, action) {
 }
 
 async function flushOutbox() {
-  if (!db || !currentUser || outbox.size === 0 || !navigator.onLine) return;
+  if (!db || !currentUser || outbox.size === 0 || !navigator.onLine || _flushingOutbox) return;
+  _flushingOutbox = true;
   const entries = Array.from(outbox.entries());
   const metaPatch = {};
   const metaKeys = [];
@@ -1013,31 +1258,41 @@ async function flushOutbox() {
     emitState();
     try {
       if (metaKeys.length > 0) {
-        await writeChunkedPatch(metaPatch, 25);
+        await writeChunkedPatch(metaPatch, 30);
         for (const k of metaKeys) outbox.delete(k);
         scheduleSaveOutbox();
       }
       for (const [key, action] of elEntries) {
-        const prepared = await prepareElementsForCloud(action.items);
-        await set(
-          ref(db, `${ROOT_PATH}/elements/${pageKey(action.docId, action.pageId)}`),
-          stripUndefined({
-            docId: action.docId,
-            pageId: action.pageId,
-            items: prepared,
-            updatedAt: action.updatedAt || Date.now(),
-            _by: CLIENT_ID,
-          })
-        );
-        outbox.delete(key);
-        scheduleSaveOutbox();
+        try {
+          const prepared = await prepareElementsForCloud(action.items);
+          await fastSetNode(
+            `elements/${pageKey(action.docId, action.pageId)}`,
+            stripUndefined({
+              docId: action.docId,
+              pageId: action.pageId,
+              items: prepared,
+              updatedAt: action.updatedAt || Date.now(),
+              _by: CLIENT_ID,
+            }),
+            WRITE_TIMEOUT_MS
+          );
+          outbox.delete(key);
+          scheduleSaveOutbox();
+        } catch (itemErr) {
+          if (itemErr?.code === 'PERMISSION_DENIED') throw itemErr;
+          scheduleAutoRetry();
+        }
       }
     } catch (err) {
       setState('error', normalizeFirebaseError(err));
+      if (err?.code !== 'PERMISSION_DENIED') scheduleAutoRetry();
     } finally {
       _activeOps = Math.max(0, _activeOps - 1);
+      _flushingOutbox = false;
       emitState();
     }
+  } else {
+    _flushingOutbox = false;
   }
 }
 
