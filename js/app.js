@@ -90,6 +90,7 @@ let _spacePrevTool = null;
 let _saveStatusTimer = null;
 let mobileFitMode = 'smart'; // 'smart' (zero-crop auto-fit content) | 'full' (full canonical PC canvas)
 let mobileReadLayout = 'scroll'; // 'scroll' (continuous vertical) | 'swipe' (one-page horizontal snap)
+let mobileCompactMode = false; // edge-to-edge zero-margin feed hiding Page labels
 let _resizeFitRAF = null;
 let _gpdfObserver = null;
 let _gpdfAnnotObserver = null;
@@ -109,6 +110,37 @@ let lastPages = {};
 let _lastPageSaveTimer = null;
 let _restoreLastPageForDoc = null;
 let _gpdfActivePageNum = 1;
+
+// Fullscreen edge-to-edge revision viewer state
+let _rvOpen = false;
+let _rvPages = []; // [{ pg, idx }]
+let _rvIndex = 0;
+let _rvScale = 1;
+let _rvPanX = 0;
+let _rvPanY = 0;
+let _rvChromeHidden = false;
+let _rvRotated = false;
+let _rvNativeFs = false;
+let _rvSlides = new Map(); // pageId -> { slide, inner, media, img, annotCanvas, crop }
+let _rvGesture = null;
+let _rvLastTap = null;
+let _rvSingleTapTimer = null;
+let _rvJustClosedAt = 0;
+
+// Wake Lock state
+let _wakeLockSentinel = null;
+let _wakeLockWanted = false;
+
+// PWA Install state
+let _deferredInstallPrompt = null;
+let _pwaIsInstalled = false;
+let _pwaIsIOS = false;
+
+function isMobileReaderViewport() {
+  if (window.innerWidth <= 900) return true;
+  const isCoarse = window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  return !!(isCoarse && window.innerHeight <= 560);
+}
 
 const toolState = {
   tool: 'select',
@@ -226,6 +258,23 @@ function renderStaticIcons() {
   $('btnExitSingle').innerHTML = icon('close');
   $('syncModalClose').innerHTML = icon('close');
   $('shortcutsCloseBtn').innerHTML = icon('close');
+  const iosClose = $('iosInstallClose');
+  if (iosClose) iosClose.innerHTML = icon('close');
+  const iosSlot = $('iosShareIconSlot');
+  if (iosSlot) iosSlot.innerHTML = icon('shareIos', 'ic-sm');
+  const offSlot = $('offlineIconSlot');
+  if (offSlot) offSlot.innerHTML = icon('wifiOff', 'ic-sm');
+  const rvClose = $('rvCloseBtn');
+  if (rvClose) rvClose.innerHTML = icon('close');
+  const rvPrev = $('rvPrevBtn');
+  if (rvPrev) rvPrev.innerHTML = icon('back');
+  const rvNext = $('rvNextBtn');
+  if (rvNext) rvNext.innerHTML = icon('next');
+  const rvNav = $('rvNavBtn');
+  if (rvNav) rvNav.innerHTML = `${icon('scrollView', 'ic-sm')}<span class="rvLabel">Pages</span>`;
+  updateInstallUI();
+  updateWakeLockUI();
+  updateViewerRotateUI();
 }
 
 function updateThemeUI() {
@@ -1055,7 +1104,7 @@ function setActiveTool(n) {
 function returnToDefault() {
   if (toolState.tool === 'select' || toolState.tool === 'pan') return;
   if (toolState.locked) return;
-  setActiveTool(window.innerWidth <= 900 ? 'pan' : 'select');
+  setActiveTool(isMobileReaderViewport() ? 'pan' : 'select');
 }
 
 function updateCursor() {
@@ -1128,14 +1177,34 @@ function updateReaderDockUI() {
     layoutBtn.classList.toggle('active', isSwipe);
     layoutBtn.title = isSwipe ? 'Switch to continuous vertical scroll' : 'Switch to one-page swipe mode';
   }
+  const compactBtn = $('dockCompactBtn');
+  if (compactBtn) {
+    compactBtn.innerHTML = icon('compact', 'ic-sm');
+    compactBtn.classList.toggle('active', mobileCompactMode);
+    compactBtn.title = mobileCompactMode ? 'Compact mode ON (tap for spacing)' : 'Compact edge-to-edge feed';
+  }
+  const fsBtn = $('dockFullscreenBtn');
+  if (fsBtn) {
+    fsBtn.innerHTML = icon('maximize', 'ic-sm');
+    fsBtn.title = 'Open fullscreen revision viewer';
+  }
   const fitBtn = $('dockFitBtn');
   if (fitBtn) {
     const isFull = mobileFitMode === 'full';
-    fitBtn.innerHTML = `${icon(isFull ? 'fullCanvas' : 'fitSmart', 'ic-sm')}<span>${isFull ? 'Full' : 'Fit'}</span>`;
+    fitBtn.innerHTML = icon(isFull ? 'fullCanvas' : 'fitSmart', 'ic-sm');
     fitBtn.classList.toggle('active', isFull);
     fitBtn.title = isFull ? 'Switch to Smart Auto-Fit (zero crop)' : 'Switch to Full PC Canvas';
   }
   updateZoomResetUI();
+}
+
+function toggleMobileCompactMode() {
+  mobileCompactMode = !mobileCompactMode;
+  putMeta('mobileCompactMode', mobileCompactMode).catch(() => {});
+  if (_gpdfFeedEl) _gpdfFeedEl.classList.toggle('is-compact', mobileCompactMode);
+  updateReaderDockUI();
+  refreshPageNavSheet();
+  showToast(mobileCompactMode ? 'Compact edge-to-edge ON' : 'Standard spacing ON', 'success');
 }
 
 function updateFitModeUI() {
@@ -1174,6 +1243,750 @@ function toggleMobileReadLayout() {
   if (doc) _restoreLastPageForDoc = doc.id;
   renderDocument();
   showToast(mobileReadLayout === 'swipe' ? 'Swipe mode' : 'Scroll mode', 'success');
+}
+
+// ---------- PWA Install, Offline Banner & Wake Lock ----------
+
+function updateInstallUI() {
+  const showInstall = !_pwaIsInstalled && (!!_deferredInstallPrompt || _pwaIsIOS);
+  const homeBtn = $('homeInstallBtn');
+  if (homeBtn) {
+    homeBtn.hidden = !showInstall;
+    if (showInstall) {
+      homeBtn.innerHTML = `${icon('install', 'ic-sm')}<span>Install</span>`;
+    }
+  }
+  const navBtn = $('navInstallBtn');
+  if (navBtn) {
+    navBtn.hidden = !showInstall;
+    if (showInstall) {
+      navBtn.innerHTML = `${icon('install', 'ic-sm')}<span>Install</span>`;
+    }
+  }
+}
+
+function openIOSInstallModal() {
+  const modal = $('iosInstallModal');
+  if (!modal) return;
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function closeIOSInstallModal() {
+  const modal = $('iosInstallModal');
+  if (!modal) return;
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+async function triggerPWAInstall() {
+  if (_deferredInstallPrompt) {
+    try {
+      await _deferredInstallPrompt.prompt();
+      const { outcome } = await _deferredInstallPrompt.userChoice;
+      if (outcome === 'accepted') {
+        _pwaIsInstalled = true;
+        _deferredInstallPrompt = null;
+        showToast('CODE BREAKER installed!', 'success');
+      }
+    } catch (_) {}
+    updateInstallUI();
+    return;
+  }
+  if (_pwaIsIOS) {
+    closePageNavSheet();
+    openIOSInstallModal();
+  }
+}
+
+function updateOfflineBanner() {
+  const banner = $('offlineBanner');
+  if (!banner) return;
+  banner.hidden = navigator.onLine !== false;
+}
+
+function initPWA() {
+  const ua = (navigator.userAgent || '').toLowerCase();
+  _pwaIsIOS = /iphone|ipad|ipod/.test(ua) && !window.MSStream;
+  _pwaIsInstalled =
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    navigator.standalone === true;
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    _deferredInstallPrompt = e;
+    updateInstallUI();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    _pwaIsInstalled = true;
+    _deferredInstallPrompt = null;
+    updateInstallUI();
+    showToast('App installed on home screen', 'success');
+  });
+
+  window.addEventListener('online', updateOfflineBanner);
+  window.addEventListener('offline', updateOfflineBanner);
+  updateOfflineBanner();
+  updateInstallUI();
+
+  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    });
+  }
+}
+
+function updateWakeLockUI() {
+  const active = !!_wakeLockSentinel || _wakeLockWanted;
+  const rvBtn = $('rvWakeBtn');
+  if (rvBtn) {
+    rvBtn.innerHTML = `${icon(active ? 'wakeOn' : 'wakeOff', 'ic-sm')}<span class="rvLabel">${active ? 'Awake' : 'Sleep OK'}</span>`;
+    rvBtn.classList.toggle('wake-active', active);
+  }
+  const navBtn = $('navWakeBtn');
+  if (navBtn) {
+    navBtn.innerHTML = `${icon(active ? 'wakeOn' : 'wakeOff', 'ic-sm')}<span>${active ? 'Awake ON' : 'Keep Awake'}</span>`;
+    navBtn.classList.toggle('active', active);
+  }
+}
+
+async function acquireWakeLock(silent = true) {
+  if (!('wakeLock' in navigator) || !navigator.wakeLock) {
+    if (!silent) showToast('Screen Wake Lock not supported on this browser', 'error');
+    return false;
+  }
+  try {
+    if (_wakeLockSentinel) return true;
+    const sentinel = await navigator.wakeLock.request('screen');
+    _wakeLockSentinel = sentinel;
+    sentinel.addEventListener('release', () => {
+      if (_wakeLockSentinel === sentinel) {
+        _wakeLockSentinel = null;
+        updateWakeLockUI();
+      }
+    });
+    updateWakeLockUI();
+    return true;
+  } catch (_) {
+    if (!silent) showToast('Could not keep screen awake', 'error');
+    updateWakeLockUI();
+    return false;
+  }
+}
+
+async function releaseWakeLock() {
+  const sentinel = _wakeLockSentinel;
+  _wakeLockSentinel = null;
+  if (sentinel) {
+    try { await sentinel.release(); } catch (_) {}
+  }
+  updateWakeLockUI();
+}
+
+async function toggleWakeLock() {
+  if (_wakeLockWanted || _wakeLockSentinel) {
+    _wakeLockWanted = false;
+    putMeta('wakeLockPreferred', false).catch(() => {});
+    await releaseWakeLock();
+    showToast('Screen sleep normal', 'success');
+  } else {
+    _wakeLockWanted = true;
+    putMeta('wakeLockPreferred', true).catch(() => {});
+    const ok = await acquireWakeLock(false);
+    if (ok) showToast('Screen will stay awake', 'success');
+    else {
+      _wakeLockWanted = false;
+      putMeta('wakeLockPreferred', false).catch(() => {});
+      updateWakeLockUI();
+    }
+  }
+}
+
+// ---------- Edge-to-Edge Fullscreen Revision Viewer ----------
+
+function updateViewerRotateUI() {
+  const btn = $('rvRotateBtn');
+  if (!btn) return;
+  const active = _rvRotated || _rvNativeFs;
+  btn.innerHTML = `${icon('rotateLandscape', 'ic-sm')}<span class="rvLabel">${_rvRotated ? 'Portrait' : 'Landscape'}</span>`;
+  btn.classList.toggle('active', active);
+}
+
+function updateViewerChromeUI() {
+  const overlay = $('revisionViewer');
+  if (!overlay) return;
+  overlay.classList.toggle('chrome-hidden', _rvChromeHidden);
+  overlay.classList.toggle('is-rotated', _rvRotated);
+  overlay.classList.toggle('night-invert', nightInvert);
+}
+
+function updateViewerZoomUI() {
+  const btn = $('rvZoomResetBtn');
+  if (!btn) return;
+  const zoomed = _rvScale > 1.05;
+  btn.hidden = !zoomed;
+  if (zoomed) btn.textContent = `${_rvScale.toFixed(1).replace(/\.0$/, '')}×`;
+}
+
+function updateViewerHeaderUI() {
+  const entry = _rvPages[_rvIndex];
+  const doc = getCurrentDoc();
+  if (!entry || !doc) return;
+  const pg = entry.pg;
+  const counter = $('rvPageCounter');
+  if (counter) counter.textContent = `${entry.idx + 1} / ${doc.pages.length}`;
+  const tagBadge = $('rvTagBadge');
+  if (tagBadge) {
+    tagBadge.hidden = !pg.tag;
+    tagBadge.textContent = pg.tag || '';
+  }
+  const starBtn = $('rvStarBtn');
+  if (starBtn) {
+    starBtn.innerHTML = icon(pg.starred ? 'starFilled' : 'star', 'ic-sm');
+    starBtn.classList.toggle('starred', !!pg.starred);
+  }
+  const prevBtn = $('rvPrevBtn');
+  if (prevBtn) prevBtn.disabled = _rvIndex <= 0;
+  const nextBtn = $('rvNextBtn');
+  if (nextBtn) nextBtn.disabled = _rvIndex >= _rvPages.length - 1;
+}
+
+function getViewerStageSize() {
+  const stage = $('rvStage');
+  if (stage && stage.clientWidth > 0 && stage.clientHeight > 0) {
+    return { w: stage.clientWidth, h: stage.clientHeight };
+  }
+  return _rvRotated
+    ? { w: window.innerHeight, h: window.innerWidth }
+    : { w: window.innerWidth, h: window.innerHeight };
+}
+
+function layoutViewerSlides() {
+  if (!_rvOpen) return;
+  const { w, h } = getViewerStageSize();
+  for (const rec of _rvSlides.values()) {
+    const { srcW, srcH } = rec.crop;
+    const scale = Math.min(w / Math.max(1, srcW), h / Math.max(1, srcH));
+    const dispW = Math.max(1, Math.round(srcW * scale));
+    const dispH = Math.max(1, Math.round(srcH * scale));
+    rec.media.style.width = `${dispW}px`;
+    rec.media.style.height = `${dispH}px`;
+    if (rec.annotCanvas && rec.annotPainted) {
+      paintViewerAnnotCanvas(rec.pg, rec.crop, rec.annotCanvas, dispW, dispH);
+    }
+  }
+  applyViewerTrackPosition(false);
+  applyViewerSlideTransform();
+}
+
+function paintViewerAnnotCanvas(pg, crop, canvas, cssW, cssH) {
+  if (!canvas || !pageHasVisibleAnnotations(pg)) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const { srcX, srcY, srcW, srcH } = crop;
+  const scale = cssW / Math.max(1, srcW);
+  const pxW = Math.max(1, Math.round(cssW * dpr));
+  const pxH = Math.max(1, Math.round(cssH * dpr));
+  if (canvas.width !== pxW || canvas.height !== pxH) {
+    canvas.width = pxW;
+    canvas.height = pxH;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, -srcX * dpr * scale, -srcY * dpr * scale);
+  ctx.clearRect(srcX, srcY, srcW, srcH);
+  for (const el of pg.elements) {
+    drawElement(ctx, el, false, () => {
+      paintViewerAnnotCanvas(pg, crop, canvas, cssW, cssH);
+    });
+  }
+}
+
+function clampViewerPan() {
+  const entry = _rvPages[_rvIndex];
+  const rec = entry ? _rvSlides.get(entry.pg.id) : null;
+  if (!rec || _rvScale <= 1.01) {
+    _rvPanX = 0;
+    _rvPanY = 0;
+    return;
+  }
+  const { w, h } = getViewerStageSize();
+  const baseW = parseFloat(rec.media.style.width) || w;
+  const baseH = parseFloat(rec.media.style.height) || h;
+  const maxX = Math.max(0, (baseW * _rvScale - w) / 2);
+  const maxY = Math.max(0, (baseH * _rvScale - h) / 2);
+  _rvPanX = Math.max(-maxX, Math.min(maxX, _rvPanX));
+  _rvPanY = Math.max(-maxY, Math.min(maxY, _rvPanY));
+}
+
+function applyViewerSlideTransform() {
+  const entry = _rvPages[_rvIndex];
+  if (!entry) return;
+  const rec = _rvSlides.get(entry.pg.id);
+  if (!rec) return;
+  clampViewerPan();
+  rec.inner.style.transform = `translate3d(${_rvPanX}px, ${_rvPanY}px, 0) scale(${_rvScale})`;
+  updateViewerZoomUI();
+}
+
+function resetViewerZoom(withAnim = true) {
+  const entry = _rvPages[_rvIndex];
+  const rec = entry ? _rvSlides.get(entry.pg.id) : null;
+  _rvScale = 1;
+  _rvPanX = 0;
+  _rvPanY = 0;
+  if (rec) {
+    rec.inner.style.transition = withAnim ? 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)' : '';
+    rec.inner.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    if (withAnim) {
+      setTimeout(() => { if (rec.inner) rec.inner.style.transition = ''; }, 200);
+    }
+  }
+  updateViewerZoomUI();
+}
+
+function applyViewerTrackPosition(animate = false, extraPx = 0) {
+  const track = $('rvTrack');
+  if (!track) return;
+  const { w } = getViewerStageSize();
+  track.classList.toggle('is-animating', animate);
+  const tx = -(_rvIndex * w) + extraPx;
+  track.style.transform = `translate3d(${tx}px, 0, 0)`;
+}
+
+function hydrateViewerAround(centerIdx) {
+  const doc = getCurrentDoc();
+  if (!doc) return;
+  for (let i = Math.max(0, centerIdx - 2); i <= Math.min(_rvPages.length - 1, centerIdx + 2); i++) {
+    const { pg } = _rvPages[i];
+    const rec = _rvSlides.get(pg.id);
+    if (!rec) continue;
+    if (!pg.blankImage && rec.img && !rec.img.src) {
+      if (pg.baseDataUrl) {
+        rec.img.src = pg.baseDataUrl;
+      } else {
+        getPageImage(doc.id, pg.id).then((localIm) => {
+          if (localIm && localIm.baseDataUrl) {
+            pg.baseDataUrl = localIm.baseDataUrl;
+            if (localIm.hash) pg.imageHash = localIm.hash;
+            if (rec.img) rec.img.src = localIm.baseDataUrl;
+            setMobilePageImage(pg.id, localIm.baseDataUrl);
+          } else {
+            requestPageImageCloud(doc.id, pg.id);
+          }
+        }).catch(() => {});
+      }
+    }
+    if (rec.annotCanvas && !rec.annotPainted && i >= centerIdx - 1 && i <= centerIdx + 1) {
+      const dispW = parseFloat(rec.media.style.width) || 300;
+      const dispH = parseFloat(rec.media.style.height) || 200;
+      rec.annotPainted = true;
+      paintViewerAnnotCanvas(pg, rec.crop, rec.annotCanvas, dispW, dispH);
+    }
+  }
+}
+
+function goToViewerIndex(nextIdx, animate = true) {
+  if (!_rvOpen || _rvPages.length === 0) return;
+  const clamped = Math.max(0, Math.min(_rvPages.length - 1, nextIdx));
+  if (clamped !== _rvIndex) {
+    resetViewerZoom(false);
+  }
+  _rvIndex = clamped;
+  const entry = _rvPages[_rvIndex];
+  const doc = getCurrentDoc();
+  if (entry && doc) {
+    activePageId = entry.pg.id;
+    saveLastReadPage(doc.id, entry.pg.id);
+    showMobilePageChip(entry.idx + 1, doc.pages.length);
+  }
+  applyViewerTrackPosition(animate);
+  updateViewerHeaderUI();
+  hydrateViewerAround(_rvIndex);
+}
+
+function openRevisionViewer(pageId = null) {
+  const doc = getCurrentDoc();
+  if (!doc || doc.pages.length === 0) return;
+  const visible = mobileStarredOnly
+    ? doc.pages.map((pg, idx) => ({ pg, idx })).filter((x) => x.pg.starred)
+    : doc.pages.map((pg, idx) => ({ pg, idx }));
+  if (visible.length === 0) return;
+
+  _rvPages = visible;
+  const targetId = pageId || activePageId || visible[0].pg.id;
+  const foundIdx = visible.findIndex((x) => x.pg.id === targetId);
+  _rvIndex = foundIdx >= 0 ? foundIdx : 0;
+  _rvScale = 1;
+  _rvPanX = 0;
+  _rvPanY = 0;
+  _rvChromeHidden = false;
+  _rvSlides.clear();
+
+  const track = $('rvTrack');
+  track.innerHTML = '';
+
+  visible.forEach(({ pg, idx }) => {
+    const crop = computeSmartPageCrop(pg);
+    const { pe, srcX, srcY, srcW, srcH, isFullCanvas } = crop;
+
+    const slide = document.createElement('div');
+    slide.className = 'rvSlide';
+    slide.dataset.pageId = pg.id;
+
+    const inner = document.createElement('div');
+    inner.className = 'rvSlideInner';
+
+    const media = document.createElement('div');
+    media.className = 'rvSlideMedia';
+
+    const pctLeft = `${((pe.x1 - srcX) / srcW) * 100}%`;
+    const pctTop = `${((pe.y1 - srcY) / srcH) * 100}%`;
+    const pctWidth = `${((pe.x2 - pe.x1) / srcW) * 100}%`;
+    const pctHeight = `${((pe.y2 - pe.y1) / srcH) * 100}%`;
+
+    if (!pg.blankImage && isFullCanvas) {
+      const bg = document.createElement('div');
+      bg.className = 'rvSheetBg';
+      bg.style.left = pctLeft;
+      bg.style.top = pctTop;
+      bg.style.width = pctWidth;
+      bg.style.height = pctHeight;
+      media.appendChild(bg);
+    }
+
+    let img = null;
+    if (!pg.blankImage) {
+      img = document.createElement('img');
+      img.alt = `Page ${idx + 1}`;
+      img.draggable = false;
+      img.decoding = 'async';
+      img.style.left = pctLeft;
+      img.style.top = pctTop;
+      img.style.width = pctWidth;
+      img.style.height = pctHeight;
+      if (pg.baseDataUrl) img.src = pg.baseDataUrl;
+      media.appendChild(img);
+    } else {
+      const ph = document.createElement('div');
+      ph.className = 'rvSlidePlaceholder';
+      ph.textContent = `Blank Page ${idx + 1}`;
+      media.appendChild(ph);
+    }
+
+    let annotCanvas = null;
+    if (pageHasVisibleAnnotations(pg)) {
+      annotCanvas = document.createElement('canvas');
+      annotCanvas.className = 'rvAnnotCanvas';
+      media.appendChild(annotCanvas);
+    }
+
+    inner.appendChild(media);
+    slide.appendChild(inner);
+    track.appendChild(slide);
+
+    _rvSlides.set(pg.id, { pg, crop, slide, inner, media, img, annotCanvas, annotPainted: false });
+  });
+
+  const overlay = $('revisionViewer');
+  overlay.classList.add('open');
+  overlay.setAttribute('aria-hidden', 'false');
+  _rvOpen = true;
+  document.body.style.overflow = 'hidden';
+
+  updateViewerChromeUI();
+  updateViewerRotateUI();
+  updateViewerHeaderUI();
+  updateViewerZoomUI();
+  layoutViewerSlides();
+  hydrateViewerAround(_rvIndex);
+
+  if (_wakeLockWanted) acquireWakeLock(true);
+  else updateWakeLockUI();
+}
+
+async function closeRevisionViewer() {
+  if (!_rvOpen) return;
+  const lastEntry = _rvPages[_rvIndex];
+  const lastId = lastEntry ? lastEntry.pg.id : activePageId;
+
+  _rvOpen = false;
+  _rvRotated = false;
+  _rvScale = 1;
+  _rvPanX = 0;
+  _rvPanY = 0;
+  _rvGesture = null;
+  _rvJustClosedAt = Date.now();
+  clearTimeout(_rvSingleTapTimer);
+
+  const overlay = $('revisionViewer');
+  overlay.classList.remove('open', 'is-rotated', 'chrome-hidden');
+  overlay.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+
+  try {
+    if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+      screen.orientation.unlock();
+    }
+  } catch (_) {}
+  if (document.fullscreenElement) {
+    try { await document.exitFullscreen(); } catch (_) {}
+  }
+  _rvNativeFs = false;
+  updateViewerRotateUI();
+  await releaseWakeLock();
+
+  const doc = getCurrentDoc();
+  if (doc && lastId) {
+    activePageId = lastId;
+    const idx = doc.pages.findIndex((p) => p.id === lastId);
+    if (idx >= 0) showMobilePageChip(idx + 1, doc.pages.length);
+    const rec = _gpdfCanvases.get(lastId);
+    requestAnimationFrame(() => {
+      if (mobileReadLayout === 'swipe' && rec && rec.pane && _gpdfFeedEl) {
+        _gpdfFeedEl.scrollTo({ left: rec.pane.offsetLeft, behavior: 'auto' });
+      } else if (rec && rec.card) {
+        rec.card.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
+    });
+  }
+}
+
+async function toggleViewerLandscape() {
+  if (!_rvOpen) return;
+  const overlay = $('revisionViewer');
+  const alreadyLandscape = _rvRotated || _rvNativeFs;
+
+  if (alreadyLandscape) {
+    _rvRotated = false;
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+        screen.orientation.unlock();
+      }
+    } catch (_) {}
+    if (document.fullscreenElement) {
+      try { await document.exitFullscreen(); } catch (_) {}
+    }
+    _rvNativeFs = false;
+    overlay.classList.remove('is-rotated');
+    updateViewerRotateUI();
+    resetViewerZoom(false);
+    requestAnimationFrame(() => layoutViewerSlides());
+    return;
+  }
+
+  let lockedNative = false;
+  if (overlay.requestFullscreen) {
+    try {
+      await overlay.requestFullscreen({ navigationUI: 'hide' });
+      _rvNativeFs = true;
+      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+        await screen.orientation.lock('landscape');
+        lockedNative = true;
+      }
+    } catch (_) {
+      lockedNative = false;
+    }
+  }
+
+  if (!lockedNative) {
+    const isAlreadyWide = window.innerWidth > window.innerHeight;
+    if (!isAlreadyWide) {
+      _rvRotated = true;
+      overlay.classList.add('is-rotated');
+    } else if (!_rvNativeFs) {
+      showToast('Already in landscape', 'success');
+    }
+  }
+  updateViewerRotateUI();
+  resetViewerZoom(false);
+  requestAnimationFrame(() => layoutViewerSlides());
+}
+
+function bindRevisionViewerEvents() {
+  const viewport = $('rvViewport');
+  if (!viewport) return;
+
+  const mapDelta = (dx, dy) => (_rvRotated ? { dx: dy, dy: -dx } : { dx, dy });
+
+  const toStageCoords = (clientX, clientY) => {
+    const stage = $('rvStage');
+    const r = stage.getBoundingClientRect();
+    const cx = clientX - (r.left + r.width / 2);
+    const cy = clientY - (r.top + r.height / 2);
+    return _rvRotated ? { x: cy, y: -cx } : { x: cx, y: cy };
+  };
+
+  viewport.addEventListener('touchstart', (e) => {
+    if (!_rvOpen) return;
+    if (e.touches.length === 2) {
+      const [a, b] = e.touches;
+      const midX = (a.clientX + b.clientX) / 2;
+      const midY = (a.clientY + b.clientY) / 2;
+      const p = toStageCoords(midX, midY);
+      _rvGesture = {
+        type: 'pinch',
+        startDist: Math.max(10, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+        startScale: _rvScale,
+        startPanX: _rvPanX,
+        startPanY: _rvPanY,
+        startMid: p,
+      };
+      clearTimeout(_rvSingleTapTimer);
+    } else if (e.touches.length === 1) {
+      const t = e.touches[0];
+      _rvGesture = {
+        type: _rvScale > 1.02 ? 'pan' : 'swipe',
+        startX: t.clientX,
+        startY: t.clientY,
+        startPanX: _rvPanX,
+        startPanY: _rvPanY,
+        startTime: Date.now(),
+        moved: false,
+        lastDx: 0,
+      };
+    }
+  }, { passive: true });
+
+  viewport.addEventListener('touchmove', (e) => {
+    if (!_rvOpen || !_rvGesture) return;
+    e.preventDefault();
+    if (_rvGesture.type === 'pinch' && e.touches.length === 2) {
+      const [a, b] = e.touches;
+      const dist = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      const nextScale = Math.max(1, Math.min(4, _rvGesture.startScale * (dist / _rvGesture.startDist)));
+      const mid = toStageCoords((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+      const ratio = nextScale / _rvGesture.startScale;
+      _rvScale = nextScale;
+      _rvPanX = mid.x - (_rvGesture.startMid.x - _rvGesture.startPanX) * ratio;
+      _rvPanY = mid.y - (_rvGesture.startMid.y - _rvGesture.startPanY) * ratio;
+      applyViewerSlideTransform();
+    } else if (e.touches.length === 1) {
+      const t = e.touches[0];
+      const mapped = mapDelta(t.clientX - _rvGesture.startX, t.clientY - _rvGesture.startY);
+      if (Math.hypot(mapped.dx, mapped.dy) > 8) _rvGesture.moved = true;
+      if (_rvGesture.type === 'pan') {
+        _rvPanX = _rvGesture.startPanX + mapped.dx;
+        _rvPanY = _rvGesture.startPanY + mapped.dy;
+        applyViewerSlideTransform();
+      } else if (_rvGesture.type === 'swipe') {
+        _rvGesture.lastDx = mapped.dx;
+        const atStart = _rvIndex === 0 && mapped.dx > 0;
+        const atEnd = _rvIndex === _rvPages.length - 1 && mapped.dx < 0;
+        const damped = atStart || atEnd ? mapped.dx * 0.3 : mapped.dx;
+        applyViewerTrackPosition(false, damped);
+      }
+    }
+  }, { passive: false });
+
+  viewport.addEventListener('touchend', (e) => {
+    if (!_rvOpen || !_rvGesture) return;
+    if (e.touches.length > 0) return;
+    const g = _rvGesture;
+    _rvGesture = null;
+
+    if (g.type === 'pinch') {
+      if (_rvScale < 1.05) resetViewerZoom(true);
+      return;
+    }
+
+    if (!g.moved && Date.now() - g.startTime < 260) {
+      const now = Date.now();
+      if (_rvLastTap && now - _rvLastTap.t < 290 && Math.hypot(g.startX - _rvLastTap.x, g.startY - _rvLastTap.y) < 34) {
+        clearTimeout(_rvSingleTapTimer);
+        _rvLastTap = null;
+        if (_rvScale > 1.2) {
+          resetViewerZoom(true);
+        } else {
+          const p = toStageCoords(g.startX, g.startY);
+          const nextScale = 2.2;
+          _rvScale = nextScale;
+          _rvPanX = -p.x * (nextScale - 1);
+          _rvPanY = -p.y * (nextScale - 1);
+          const entry = _rvPages[_rvIndex];
+          const rec = entry ? _rvSlides.get(entry.pg.id) : null;
+          if (rec) {
+            rec.inner.style.transition = 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)';
+            applyViewerSlideTransform();
+            setTimeout(() => { if (rec.inner) rec.inner.style.transition = ''; }, 200);
+          }
+        }
+      } else {
+        _rvLastTap = { x: g.startX, y: g.startY, t: now };
+        clearTimeout(_rvSingleTapTimer);
+        _rvSingleTapTimer = setTimeout(() => {
+          _rvChromeHidden = !_rvChromeHidden;
+          updateViewerChromeUI();
+        }, 240);
+      }
+      return;
+    }
+
+    if (g.type === 'swipe') {
+      const { w } = getViewerStageSize();
+      const dt = Math.max(1, Date.now() - g.startTime);
+      const velocity = Math.abs(g.lastDx) / dt;
+      const threshold = Math.min(90, w * 0.18);
+      if (g.lastDx < -threshold || (g.lastDx < -35 && velocity > 0.45)) {
+        goToViewerIndex(_rvIndex + 1, true);
+      } else if (g.lastDx > threshold || (g.lastDx > 35 && velocity > 0.45)) {
+        goToViewerIndex(_rvIndex - 1, true);
+      } else {
+        applyViewerTrackPosition(true, 0);
+      }
+    }
+  }, { passive: true });
+
+  viewport.addEventListener('touchcancel', () => {
+    _rvGesture = null;
+    if (_rvOpen) applyViewerTrackPosition(true, 0);
+  }, { passive: true });
+
+  viewport.addEventListener('click', (e) => {
+    if (IS_MOBILE || !_rvOpen) return;
+    if (e.detail === 1) {
+      clearTimeout(_rvSingleTapTimer);
+      _rvSingleTapTimer = setTimeout(() => {
+        _rvChromeHidden = !_rvChromeHidden;
+        updateViewerChromeUI();
+      }, 220);
+    } else if (e.detail === 2) {
+      clearTimeout(_rvSingleTapTimer);
+      if (_rvScale > 1.2) resetViewerZoom(true);
+      else {
+        const p = toStageCoords(e.clientX, e.clientY);
+        _rvScale = 2.2;
+        _rvPanX = -p.x * 1.2;
+        _rvPanY = -p.y * 1.2;
+        applyViewerSlideTransform();
+      }
+    }
+  });
+
+  $('rvCloseBtn').onclick = () => closeRevisionViewer();
+  $('rvPrevBtn').onclick = () => goToViewerIndex(_rvIndex - 1, true);
+  $('rvNextBtn').onclick = () => goToViewerIndex(_rvIndex + 1, true);
+  $('rvRotateBtn').onclick = () => toggleViewerLandscape();
+  $('rvWakeBtn').onclick = () => toggleWakeLock();
+  $('rvZoomResetBtn').onclick = () => resetViewerZoom(true);
+  $('rvStarBtn').onclick = () => {
+    const entry = _rvPages[_rvIndex];
+    if (entry) togglePageStar(entry.pg.id);
+  };
+  $('rvNavBtn').onclick = () => openPageNavSheet();
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && _rvNativeFs) {
+      _rvNativeFs = false;
+      updateViewerRotateUI();
+      if (_rvOpen) requestAnimationFrame(() => layoutViewerSlides());
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && _wakeLockWanted && _rvOpen) {
+      acquireWakeLock(true);
+    }
+  });
 }
 
 function updateLaserBar() {
@@ -1280,7 +2093,7 @@ function updateZoomLockUI() {
 function applyZoom(skipSave = false) {
   const d = getCurrentDoc();
   if (!d) return;
-  if (window.innerWidth <= 900) {
+  if (isMobileReaderViewport()) {
     // Ignore mobile URL-bar height changes; only repaint lazy annotation overlays when width changes
     const curW = Math.round(window.innerWidth);
     if (d.pages.length > 0 && _gpdfCanvases.size > 0 && Math.abs(curW - _gpdfLastWidth) > 2) {
@@ -1361,6 +2174,7 @@ function destroyMobilePdfViewer() {
 }
 
 function closeDoc() {
+  if (_rvOpen) closeRevisionViewer();
   if (mode !== 'edit') exitSinglePage();
   closePageNavSheet();
   destroyMobilePdfViewer();
@@ -1709,7 +2523,7 @@ async function openDocument(id) {
   $('docTitle').textContent = doc.name;
   goScreen('screenDoc');
   // On mobile: open in Drawboard-style reader using saved Fit/Layout preferences (default Smart Auto-Fit + Scroll)
-  if (window.innerWidth <= 900) {
+  if (isMobileReaderViewport()) {
     setMobileChromeHidden(false);
     updateFitModeUI();
     setActiveTool('pan');
@@ -1800,9 +2614,13 @@ async function togglePageStar(pageId) {
   await putPageMeta(doc.id, pg).catch(() => {});
   pushPageMeta(doc.id, pg);
   showToast(pg.starred ? 'Starred for revision' : 'Star removed', 'success');
-  if (window.innerWidth <= 900) {
+  if (isMobileReaderViewport()) {
     showMobilePageChip(_gpdfActivePageNum, doc.pages.length);
-    if (mobileStarredOnly && !pg.starred) renderMobilePdfViewer(doc);
+    if (_rvOpen) updateViewerHeaderUI();
+    if (mobileStarredOnly && !pg.starred) {
+      renderMobilePdfViewer(doc);
+      if (_rvOpen) closeRevisionViewer();
+    }
     refreshPageNavSheet();
   } else {
     renderSidebar();
@@ -1819,8 +2637,10 @@ async function setPageTag(pageId, tag) {
   await putPageMeta(doc.id, pg).catch(() => {});
   pushPageMeta(doc.id, pg);
   showToast(pg.tag ? `Tagged: ${pg.tag}` : 'Tag cleared', 'success');
-  if (window.innerWidth <= 900) refreshPageNavSheet();
-  else renderSidebar();
+  if (isMobileReaderViewport()) {
+    if (_rvOpen) updateViewerHeaderUI();
+    refreshPageNavSheet();
+  } else renderSidebar();
 }
 
 async function rotatePage90(pageId) {
@@ -1861,7 +2681,7 @@ async function rotatePage90(pageId) {
 
   const keepId = pg.id;
   renderDocument();
-  if (window.innerWidth <= 900) {
+  if (isMobileReaderViewport()) {
     requestAnimationFrame(() => {
       document.querySelector(`.gpdfCard[data-page-id="${keepId}"]`)?.scrollIntoView({ behavior: 'auto', block: 'start' });
     });
@@ -1875,6 +2695,8 @@ function toggleNightInvert() {
   putMeta('nightInvert', nightInvert).catch(() => {});
   const feed = document.querySelector('.gpdfFeed');
   if (feed) feed.classList.toggle('night-invert', nightInvert);
+  const rv = $('revisionViewer');
+  if (rv) rv.classList.toggle('night-invert', nightInvert);
   refreshPageNavSheet();
   showToast(nightInvert ? 'Night comfort ON' : 'Night comfort OFF', 'success');
 }
@@ -1910,6 +2732,16 @@ function jumpToPageIndex(idx) {
   if (mobileStarredOnly && !target.starred) {
     mobileStarredOnly = false;
     renderMobilePdfViewer(doc);
+  }
+  if (_rvOpen) {
+    const rvIdx = _rvPages.findIndex((x) => x.pg.id === target.id);
+    if (rvIdx >= 0) goToViewerIndex(rvIdx, true);
+    else {
+      closeRevisionViewer();
+      openRevisionViewer(target.id);
+    }
+    closePageNavSheet();
+    return;
   }
   requestAnimationFrame(() => {
     const rec = _gpdfCanvases.get(target.id);
@@ -1951,6 +2783,16 @@ function refreshPageNavSheet() {
 
   $('navSaveImgBtn').innerHTML = `${icon('download', 'ic-sm')}<span>Save</span>`;
   $('navDeleteBtn').innerHTML = `${icon('trash', 'ic-sm')}<span>Delete</span>`;
+
+  const navFs = $('navFullscreenBtn');
+  if (navFs) navFs.innerHTML = `${icon('maximize', 'ic-sm')}<span>Fullscreen</span>`;
+  const navCompact = $('navCompactBtn');
+  if (navCompact) {
+    navCompact.innerHTML = `${icon('compact', 'ic-sm')}<span>${mobileCompactMode ? 'Compact ON' : 'Compact'}</span>`;
+    navCompact.classList.toggle('active', mobileCompactMode);
+  }
+  updateWakeLockUI();
+  updateInstallUI();
 
   $$('#navTagRow .sheetTagBtn').forEach((btn) => {
     btn.classList.toggle('active', (pg.tag || '') === (btn.dataset.tag || ''));
@@ -1997,9 +2839,14 @@ function closePageNavSheet() {
 
 function setMobilePageImage(pageId, dataUrl) {
   const rec = _gpdfCanvases.get(pageId);
-  if (!rec || !rec.img || !dataUrl) return;
-  if (rec.img.src !== dataUrl) rec.img.src = dataUrl;
-  rec.sheet.classList.remove('loading');
+  if (rec && rec.img && dataUrl) {
+    if (rec.img.src !== dataUrl) rec.img.src = dataUrl;
+    rec.sheet.classList.remove('loading');
+  }
+  const rvRec = _rvSlides.get(pageId);
+  if (rvRec && rvRec.img && dataUrl && rvRec.img.src !== dataUrl) {
+    rvRec.img.src = dataUrl;
+  }
 }
 
 function pageHasVisibleAnnotations(pg) {
@@ -2329,7 +3176,7 @@ function renderMobilePdfViewer(doc) {
   _gpdfZoomWrapEl = zoomWrap;
 
   const feed = document.createElement('div');
-  feed.className = 'gpdfFeed' + (isSwipe ? ' is-swipe' : '') + (nightInvert ? ' night-invert' : '');
+  feed.className = 'gpdfFeed' + (isSwipe ? ' is-swipe' : '') + (mobileCompactMode ? ' is-compact' : '') + (nightInvert ? ' night-invert' : '');
   _gpdfFeedEl = feed;
 
   const obsRoot = isSwipe ? feed : scroll;
@@ -2399,8 +3246,9 @@ function renderMobilePdfViewer(doc) {
       tapStart = null;
       return;
     }
+    const targetPageEl = e.target && e.target.closest ? e.target.closest('.gpdfPage') : null;
     const t = e.touches[0];
-    tapStart = { x: t.clientX, y: t.clientY, t: Date.now(), moved: false };
+    tapStart = { x: t.clientX, y: t.clientY, t: Date.now(), moved: false, pageId: targetPageEl ? targetPageEl.dataset.pageId : null };
   }, { passive: true });
   feed.addEventListener('touchmove', (e) => {
     if (!tapStart || e.touches.length !== 1) {
@@ -2417,10 +3265,15 @@ function renderMobilePdfViewer(doc) {
       tapStart = null;
       return;
     }
+    if (Date.now() - _rvJustClosedAt < 350) {
+      tapStart = null;
+      return;
+    }
     const now = Date.now();
     const dtDown = now - tapStart.t;
     const endX = tapStart.x;
     const endY = tapStart.y;
+    const tappedPageId = tapStart.pageId;
     tapStart = null;
     if (dtDown > 240) return;
 
@@ -2467,7 +3320,11 @@ function renderMobilePdfViewer(doc) {
       lastTap = { x: endX, y: endY, t: now };
       clearTimeout(singleTapTimer);
       singleTapTimer = setTimeout(() => {
-        setMobileChromeHidden(!_gpdfChromeHidden);
+        if (tappedPageId && _gpdfZoom <= 1.05) {
+          openRevisionViewer(tappedPageId);
+        } else {
+          setMobileChromeHidden(!_gpdfChromeHidden);
+        }
       }, 260);
     }
   }, { passive: true });
@@ -2583,8 +3440,8 @@ function renderDocument() {
   const doc = getCurrentDoc();
   if (!doc) return;
 
-  // Mobile: clean Google Drive / Google PDF Viewer experience (no cluttered toolbar/add UI)
-  _renderedAsMobile = window.innerWidth <= 900;
+  // Mobile: clean Google Drive / Google PDF Viewer experience (covers wide landscape phones)
+  _renderedAsMobile = isMobileReaderViewport();
   if (_renderedAsMobile) {
     renderMobilePdfViewer(doc);
     return;
@@ -3226,7 +4083,7 @@ async function handleUploadFiles(files) {
     renderDocument();
     showToast(`Added ${count} page${count !== 1 ? 's' : ''}`, 'success');
     // On mobile Google PDF viewer, scroll straight to the newly uploaded page
-    if (window.innerWidth <= 900 && doc.pages.length > 0) {
+    if (isMobileReaderViewport() && doc.pages.length > 0) {
       const targetId = doc.pages[doc.pages.length - count]?.id || doc.pages[doc.pages.length - 1].id;
       requestAnimationFrame(() => {
         document.querySelector(`.gpdfPage[data-page-id="${targetId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3552,7 +4409,7 @@ function exitSinglePage() {
   mode = 'edit';
   document.body.classList.remove('single-page', 'view-only');
   $$('.pageViewport').forEach((vp) => (vp.style.display = 'block'));
-  setActiveTool(window.innerWidth <= 900 ? 'pan' : 'select');
+  setActiveTool(isMobileReaderViewport() ? 'pan' : 'select');
   updateLaserBar();
 }
 
@@ -3901,11 +4758,14 @@ function bindUI() {
   $('btnExitSingle').onclick = exitSinglePage;
 
   window.addEventListener('resize', () => {
-    if (!currentDocId) return;
     if (_resizeFitRAF) cancelAnimationFrame(_resizeFitRAF);
     _resizeFitRAF = requestAnimationFrame(() => {
       _resizeFitRAF = null;
-      const isMobileNow = window.innerWidth <= 900;
+      if (_rvOpen) {
+        layoutViewerSlides();
+      }
+      if (!currentDocId) return;
+      const isMobileNow = isMobileReaderViewport();
       if (_renderedAsMobile !== null && isMobileNow !== _renderedAsMobile) {
         renderDocument();
         return;
@@ -3970,10 +4830,31 @@ function bindUI() {
   $('gpdfPageChip').onclick = openPageNavSheet;
   const dockLayout = $('dockLayoutBtn');
   if (dockLayout) dockLayout.onclick = toggleMobileReadLayout;
+  const dockCompact = $('dockCompactBtn');
+  if (dockCompact) dockCompact.onclick = toggleMobileCompactMode;
+  const dockFs = $('dockFullscreenBtn');
+  if (dockFs) dockFs.onclick = () => openRevisionViewer(activePageId);
   const dockFit = $('dockFitBtn');
   if (dockFit) dockFit.onclick = toggleMobileFitMode;
   const dockReset = $('dockZoomResetBtn');
   if (dockReset) dockReset.onclick = resetMobileZoom;
+  const navFsBtn = $('navFullscreenBtn');
+  if (navFsBtn) navFsBtn.onclick = () => { closePageNavSheet(); openRevisionViewer(activePageId); };
+  const navCompactBtn = $('navCompactBtn');
+  if (navCompactBtn) navCompactBtn.onclick = toggleMobileCompactMode;
+  const navWakeBtn = $('navWakeBtn');
+  if (navWakeBtn) navWakeBtn.onclick = toggleWakeLock;
+  const navInstallBtn = $('navInstallBtn');
+  if (navInstallBtn) navInstallBtn.onclick = triggerPWAInstall;
+  const homeInstallBtn = $('homeInstallBtn');
+  if (homeInstallBtn) homeInstallBtn.onclick = triggerPWAInstall;
+  const iosCloseBtn = $('iosInstallClose');
+  if (iosCloseBtn) iosCloseBtn.onclick = closeIOSInstallModal;
+  const iosDoneBtn = $('iosInstallDone');
+  if (iosDoneBtn) iosDoneBtn.onclick = closeIOSInstallModal;
+  const iosModal = $('iosInstallModal');
+  if (iosModal) iosModal.onclick = (e) => { if (e.target === iosModal) closeIOSInstallModal(); };
+  bindRevisionViewerEvents();
   $('navSheetClose').innerHTML = icon('close');
   $('navSheetClose').onclick = closePageNavSheet;
   $('gpdfNavSheet').onclick = (e) => {
@@ -4103,6 +4984,26 @@ function bindUI() {
     const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
     if ($('dialogModal').classList.contains('open')) return;
+    if ($('iosInstallModal')?.classList.contains('open')) {
+      if (e.key === 'Escape') closeIOSInstallModal();
+      return;
+    }
+    if ($('gpdfNavSheet')?.classList.contains('open')) {
+      if (e.key === 'Escape') closePageNavSheet();
+      return;
+    }
+    if (_rvOpen) {
+      if (e.key === 'Escape') { e.preventDefault(); closeRevisionViewer(); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); goToViewerIndex(_rvIndex + 1, true); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); goToViewerIndex(_rvIndex - 1, true); return; }
+      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); toggleViewerLandscape(); return; }
+      if (e.key === 's' || e.key === 'S') {
+        const entry = _rvPages[_rvIndex];
+        if (entry) togglePageStar(entry.pg.id);
+        return;
+      }
+      return;
+    }
     if ($('syncModal').classList.contains('open')) {
       if (e.key === 'Escape') closeSyncModal();
       return;
@@ -4272,21 +5173,27 @@ function bindUI() {
   app.documents = (local.documents || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (local.toolState) Object.assign(toolState, local.toolState);
 
-  const [savedNight, savedLastPages, savedReadLayout, savedFitMode] = await Promise.all([
+  const [savedNight, savedLastPages, savedReadLayout, savedFitMode, savedCompactMode, savedWakeLock] = await Promise.all([
     getMeta('nightInvert').catch(() => false),
     getMeta('lastPages').catch(() => ({})),
     getMeta('mobileReadLayout').catch(() => 'scroll'),
     getMeta('mobileFitMode').catch(() => 'smart'),
+    getMeta('mobileCompactMode').catch(() => false),
+    getMeta('wakeLockPreferred').catch(() => false),
   ]);
   nightInvert = !!savedNight;
   lastPages = savedLastPages && typeof savedLastPages === 'object' ? savedLastPages : {};
   mobileReadLayout = savedReadLayout === 'swipe' ? 'swipe' : 'scroll';
   mobileFitMode = savedFitMode === 'full' ? 'full' : 'smart';
+  mobileCompactMode = !!savedCompactMode;
+  _wakeLockWanted = !!savedWakeLock;
 
   updateThemeUI();
   updateReaderDockUI();
+  updateWakeLockUI();
   syncToolControlsUI();
   renderHome();
+  initPWA();
 
   // Start Firebase Google Auth & instant Realtime Database sync
   await initFirebaseSync(syncCallbacks);

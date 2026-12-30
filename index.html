@@ -1,10 +1,17 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
+  <link rel="icon" href="/pwa-192x192.png" type="image/png" sizes="192x192"/>
   <link rel="icon" href="imagess.jpg" type="image/jpg"/>
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/>
+  <link rel="manifest" href="/manifest.json"/>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes,viewport-fit=cover"/>
   <meta name="theme-color" content="#0b0f17"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="CODEBREAKER"/>
   <title>CODE BREAKER</title>
   <meta name="description" content="Document, PDF, and image annotation workspace with drawing tools, laser pointer, folders, instant Firebase cloud sync, and PDF export."/>
   <meta property="og:title" content="CODE BREAKER"/>
@@ -25,6 +32,7 @@
         <span class="brandWordmark">CODE BREAKER</span>
       </div>
       <div class="headerRight">
+        <button id="homeInstallBtn" class="pwaInstallBtn" type="button" title="Install App" hidden></button>
         <button id="homeSyncBtn" class="syncBtn" data-state="signed_out" type="button" title="Cloud Sync">
           <span class="syncDot"></span>
           <span id="homeSyncLabel">Cloud Sync</span>
@@ -206,7 +214,9 @@
     <span class="gpdfDockSep" aria-hidden="true"></span>
     <button id="gpdfPageChip" class="gpdfDockBtn gpdfDockPage" type="button" aria-label="Open page navigator">1 / 1</button>
     <span class="gpdfDockSep" aria-hidden="true"></span>
-    <button id="dockFitBtn" class="gpdfDockBtn" type="button" aria-label="Switch between Smart Fit and Full Canvas"></button>
+    <button id="dockCompactBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Toggle compact edge-to-edge feed" title="Compact mode"></button>
+    <button id="dockFullscreenBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Open fullscreen revision viewer" title="Fullscreen viewer"></button>
+    <button id="dockFitBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Switch between Smart Fit and Full Canvas" title="Fit / Full"></button>
     <button id="dockZoomResetBtn" class="gpdfDockBtn gpdfDockReset" type="button" aria-label="Reset zoom to 100%" hidden>1×</button>
   </nav>
 </div>
@@ -234,6 +244,13 @@
       <button id="navNightBtn" class="sheetActBtn" type="button"></button>
       <button id="navSaveImgBtn" class="sheetActBtn" type="button"></button>
       <button id="navDeleteBtn" class="sheetActBtn danger" type="button"></button>
+    </div>
+
+    <div class="sheetActionsRow sheetActionsRowCompact">
+      <button id="navFullscreenBtn" class="sheetActBtn" type="button"></button>
+      <button id="navCompactBtn" class="sheetActBtn" type="button"></button>
+      <button id="navWakeBtn" class="sheetActBtn" type="button"></button>
+      <button id="navInstallBtn" class="sheetActBtn" type="button" hidden></button>
     </div>
 
     <div class="sheetSectionLabel">Tag this screenshot</div>
@@ -409,6 +426,60 @@
 
 <div id="dropOverlay">
   <span>Drop PDF or images to add pages</span>
+</div>
+
+<!-- FULLSCREEN EDGE-TO-EDGE REVISION VIEWER -->
+<div id="revisionViewer" class="rvOverlay" aria-hidden="true" role="dialog" aria-label="Fullscreen screenshot viewer">
+  <div id="rvStage" class="rvStage">
+    <div id="rvViewport" class="rvViewport">
+      <div id="rvTrack" class="rvTrack"></div>
+    </div>
+
+    <header class="rvTopBar" aria-label="Viewer header">
+      <button id="rvCloseBtn" class="rvIconBtn" type="button" aria-label="Close fullscreen viewer"></button>
+      <div class="rvCounterWrap">
+        <span id="rvPageCounter" class="rvPageCounter">1 / 1</span>
+        <span id="rvTagBadge" class="rvTagBadge" hidden></span>
+      </div>
+      <div class="rvTopRight">
+        <button id="rvStarBtn" class="rvIconBtn" type="button" aria-label="Star screenshot"></button>
+      </div>
+    </header>
+
+    <footer class="rvBottomBar" aria-label="Viewer controls">
+      <button id="rvPrevBtn" class="rvCtrlBtn" type="button" aria-label="Previous screenshot"></button>
+      <button id="rvRotateBtn" class="rvCtrlBtn" type="button" aria-label="Toggle landscape rotation"></button>
+      <button id="rvWakeBtn" class="rvCtrlBtn" type="button" aria-label="Keep screen awake"></button>
+      <button id="rvZoomResetBtn" class="rvCtrlBtn rvZoomPill" type="button" aria-label="Reset zoom" hidden>1×</button>
+      <button id="rvNavBtn" class="rvCtrlBtn" type="button" aria-label="Open page navigator"></button>
+      <button id="rvNextBtn" class="rvCtrlBtn" type="button" aria-label="Next screenshot"></button>
+    </footer>
+  </div>
+</div>
+
+<!-- iOS SAFARI ADD TO HOME SCREEN GUIDE -->
+<div id="iosInstallModal" class="modalBackdrop" aria-hidden="true">
+  <div class="modalCard iosInstallCard" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle">
+    <div class="modalHeader">
+      <h2 id="iosInstallTitle">Install CODE BREAKER</h2>
+      <button id="iosInstallClose" class="btn-ghost btn-icon" type="button" aria-label="Close"></button>
+    </div>
+    <p class="modalBody">Install this app on your iPhone or iPad for fullscreen revision without browser bars:</p>
+    <ol class="iosSteps">
+      <li>Tap the <strong>Share</strong> button <span id="iosShareIconSlot" class="inlineIcon"></span> in Safari&apos;s toolbar.</li>
+      <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+      <li>Tap <strong>Add</strong> — then launch CODE BREAKER from your home screen.</li>
+    </ol>
+    <div class="modalActions">
+      <button id="iosInstallDone" class="btn-primary" type="button">Got it</button>
+    </div>
+  </div>
+</div>
+
+<!-- OFFLINE STATUS INDICATOR -->
+<div id="offlineBanner" class="offlineBanner" role="status" aria-live="polite" hidden>
+  <span id="offlineIconSlot"></span>
+  <span>Offline — using cached screenshots</span>
 </div>
 
 <input type="file" id="fileUpload" accept="application/pdf,image/*" multiple style="display:none"/>

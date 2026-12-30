@@ -54,6 +54,15 @@ const PATHS = {
   swipeView: '<rect x="6" y="4" width="12" height="16" rx="1.5"/><path d="M2 8v8M22 8v8"/>',
   fitSmart: '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3"/>',
   fullCanvas: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7" y="7" width="8" height="10" rx="1"/>',
+  maximize: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  minimize: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  rotateLandscape: '<rect x="2" y="7" width="14" height="10" rx="2"/><path d="M19 6a7 7 0 0 1 2 5M19 6h-3M19 6v3"/>',
+  wakeOn: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-14.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2M20 12h2m-14.07 7.07-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
+  wakeOff: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="m2 2 20 20"/>',
+  compact: '<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/>',
+  install: '<path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
+  shareIos: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M16 6l-4-4-4 4M12 2v13"/>',
+  wifiOff: '<path d="M12 20h.01M8.5 16.429a5 5 0 0 1 7 0M2 8.82a15 15 0 0 1 4.17-2.65M10.66 5c4.01-.36 8.14.9 11.34 3.76M16.85 11.25a10 10 0 0 1 2.22 1.68M5 12.86a10 10 0 0 1 5.17-2.69M2 2l20 20"/>',
 };
 
 export function icon(name, sizeClass = '') {
