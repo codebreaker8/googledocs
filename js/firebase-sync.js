@@ -1367,6 +1367,7 @@ export function pushPageMeta(docId, pageMeta) {
     annotationsHidden: !!pageMeta.annotationsHidden,
     starred: !!pageMeta.starred,
     tag: pageMeta.tag || '',
+    note: typeof pageMeta.note === 'string' ? pageMeta.note : '',
     blankTemplate: pageMeta.blankTemplate || '',
     cropRect: pageMeta.cropRect || null,
     blobHash: pageMeta.blobHash || pageMeta.imageHash || '',

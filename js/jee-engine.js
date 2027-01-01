@@ -672,8 +672,7 @@ function getMatchingRevisionPackPages() {
     for (const pg of d.pages || []) {
       let ok = false;
       if (_revPdfFilter === 'all') ok = true;
-      else if (_revPdfFilter === 'starred') ok = !!pg.starred;
-      else ok = pg.tag === _revPdfFilter;
+      else ok = !!pg.starred;
       if (ok && (!pg.blankImage || (pg.elements && pg.elements.length > 0))) {
         matched.push({ doc: d, pg });
       }
@@ -811,7 +810,7 @@ async function generateRevisionPackPDF() {
       const x = margin + (usableW - drawW) / 2;
       pdf.setFontSize(8);
       pdf.setTextColor(100, 116, 139);
-      const metaLabel = `${doc.name || 'Doc'}${pg.tag ? ' · ' + pg.tag : ''}${pg.starred ? ' ★' : ''}`;
+      const metaLabel = `${doc.name || 'Doc'}${pg.starred ? ' ★' : ''}`;
       pdf.text(metaLabel, margin, topY + 3);
       pdf.addImage(rendered.dataUrl, 'JPEG', x, topY + 5, drawW, drawH);
     }

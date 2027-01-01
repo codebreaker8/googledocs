@@ -23,7 +23,34 @@ export function make1x1White() {
   return cv.toDataURL('image/png');
 }
 
+export const STICKY_THEMES = {
+  yellow: { id: 'yellow', label: 'Concept', bg: '#fef08a', header: '#fde047', border: '#ca8a04', pin: '#eab308', ink: '#1e293b' },
+  pink:   { id: 'pink',   label: 'Trap',    bg: '#fecdd3', header: '#fda4af', border: '#e11d48', pin: '#f43f5e', ink: '#3f1120' },
+  blue:   { id: 'blue',   label: 'Formula', bg: '#bfdbfe', header: '#93c5fd', border: '#2563eb', pin: '#3b82f6', ink: '#0f2544' },
+  green:  { id: 'green',  label: 'Trick',   bg: '#bbf7d0', header: '#86efac', border: '#16a34a', pin: '#22c55e', ink: '#0d311c' },
+};
+
+const STICKY_PIN_SIZE = 30;
+const STICKY_SYMBOLS = ['→', 'Δ', 'θ', 'π', '√', '²', '³', '≠', '≈'];
+
+export function getStickyTheme(el) {
+  if (el?.theme && STICKY_THEMES[el.theme]) return STICKY_THEMES[el.theme];
+  const bg = String(el?.bgColor || '').toLowerCase();
+  if (bg.includes('fec') || bg.includes('fda') || bg.includes('f43')) return STICKY_THEMES.pink;
+  if (bg.includes('bfd') || bg.includes('93c') || bg.includes('3b8')) return STICKY_THEMES.blue;
+  if (bg.includes('bbf') || bg.includes('86e') || bg.includes('22c')) return STICKY_THEMES.green;
+  return STICKY_THEMES.yellow;
+}
+
 export function getBounds(el) {
+  if (el.type === 'sticky' && el.collapsed) {
+    return {
+      x1: el.x1,
+      y1: el.y1,
+      x2: el.x1 + STICKY_PIN_SIZE,
+      y2: el.y1 + STICKY_PIN_SIZE,
+    };
+  }
   if (el.type === 'pen' || el.type === 'highlighter') {
     const pts = el.points || [];
     if (pts.length === 0) return { x1: 0, y1: 0, x2: 0, y2: 0 };
@@ -66,7 +93,8 @@ export function hitTest(el, x, y) {
 }
 
 export function isResizable(el) {
-  return ['rect', 'ellipse', 'line', 'arrow', 'sticky', 'image', 'text', 'page'].includes(el.type);
+  if (el.type === 'sticky' && el.collapsed) return false;
+  return ['rect', 'line', 'arrow', 'sticky', 'image', 'text', 'page'].includes(el.type);
 }
 
 function wrapText(ctx, text, maxW) {
@@ -312,27 +340,187 @@ export function drawElement(ctx, el) {
       ctx.fillText(lines[i], el.x1, el.y1 + i * sz * 1.35);
     }
   } else if (t === 'sticky') {
-    const w = el.x2 - el.x1;
-    const h = el.y2 - el.y1;
-    ctx.fillStyle = el.bgColor || '#fde68a';
-    ctx.fillRect(el.x1, el.y1, w, h);
-    ctx.strokeStyle = 'rgba(15,23,42,0.18)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(el.x1, el.y1, w, h);
-    ctx.fillStyle = '#1e293b';
-    ctx.font = `14px 'Plus Jakarta Sans', sans-serif`;
-    ctx.textBaseline = 'top';
-    const maxW = Math.max(20, w - 16);
-    const lines = wrapText(ctx, el.text || '', maxW);
-    for (let i = 0; i < lines.length; i++) {
-      const ly = el.y1 + 10 + i * 20;
-      if (ly + 16 < el.y2) ctx.fillText(lines[i], el.x1 + 10, ly);
+    const theme = getStickyTheme(el);
+    if (el.collapsed) {
+      // Compact floating pin badge (never blocks the question)
+      const cx = el.x1 + STICKY_PIN_SIZE / 2;
+      const cy = el.y1 + STICKY_PIN_SIZE / 2;
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.35)';
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = theme.pin;
+      ctx.beginPath();
+      ctx.arc(cx, cy, STICKY_PIN_SIZE / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, STICKY_PIN_SIZE / 2 - 1, 0, Math.PI * 2);
+      ctx.stroke();
+      // Pin needle & head glyph
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 3.5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 0.5);
+      ctx.lineTo(cx, cy + 7.5);
+      ctx.stroke();
+      ctx.restore();
+      return;
     }
+
+    const w = Math.max(96, el.x2 - el.x1);
+    const h = Math.max(64, el.y2 - el.y1);
+    const r = 8;
+    const hdrH = 22;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.18)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = theme.bg;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(el.x1, el.y1, w, h, r);
+    else ctx.rect(el.x1, el.y1, w, h);
+    ctx.fill();
+    ctx.restore();
+
+    // Tinted header strip
+    ctx.save();
+    ctx.fillStyle = theme.header;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(el.x1, el.y1, w, hdrH, [r, r, 0, 0]);
+    else ctx.rect(el.x1, el.y1, w, hdrH);
+    ctx.fill();
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(el.x1, el.y1, w, h, r);
+    else ctx.rect(el.x1, el.y1, w, h);
+    ctx.stroke();
+    ctx.restore();
+
+    // Theme label pill text
+    ctx.fillStyle = theme.ink;
+    ctx.globalAlpha = 0.72;
+    ctx.font = `700 10px 'Plus Jakarta Sans', sans-serif`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(theme.label.toUpperCase(), el.x1 + 9, el.y1 + hdrH / 2 + 0.5);
+    ctx.globalAlpha = 1;
+
+    // Pin / Collapse circular button on top-right
+    const px = el.x1 + w - 13;
+    const py = el.y1 + hdrH / 2;
+    ctx.fillStyle = theme.pin;
+    ctx.beginPath();
+    ctx.arc(px, py, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath();
+    ctx.arc(px, py - 1.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(px, py + 0.6);
+    ctx.lineTo(px, py + 4);
+    ctx.stroke();
+
+    // Corner resize grip lines (bottom-right)
+    ctx.strokeStyle = theme.border;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(el.x1 + w - 11, el.y1 + h - 3);
+    ctx.lineTo(el.x1 + w - 3, el.y1 + h - 11);
+    ctx.moveTo(el.x1 + w - 7, el.y1 + h - 3);
+    ctx.lineTo(el.x1 + w - 3, el.y1 + h - 7);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // Rich inline **bold** multi-line rendering
+    drawStickyBodyText(ctx, el.text || '', el.x1 + 10, el.y1 + hdrH + 7, Math.max(24, w - 20), el.y1 + h - 10, theme.ink);
   } else if (t === 'image' && el._img && el._img.complete && el._img.naturalWidth > 0) {
     ctx.drawImage(el._img, el.x1, el.y1, el.x2 - el.x1, el.y2 - el.y1);
   }
 
   ctx.restore();
+}
+
+function drawStickyBodyText(ctx, rawText, startX, startY, maxW, maxY, color) {
+  ctx.fillStyle = color;
+  ctx.textBaseline = 'top';
+  const fontSize = 13;
+  const lineH = 18.5;
+  let y = startY;
+  const paragraphs = String(rawText || '').split('\n');
+
+  for (let p = 0; p < paragraphs.length; p++) {
+    const para = paragraphs[p];
+    if (!para) {
+      y += lineH * 0.7;
+      if (y + fontSize > maxY) return;
+      continue;
+    }
+    // Parse **bold** tokens cleanly
+    const tokens = [];
+    const re = /\*\*(.+?)\*\*/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = re.exec(para)) !== null) {
+      if (m.index > lastIdx) {
+        para.slice(lastIdx, m.index).split(/(\s+)/).forEach((w) => {
+          if (w) tokens.push({ text: w, bold: false });
+        });
+      }
+      m[1].split(/(\s+)/).forEach((w) => {
+        if (w) tokens.push({ text: w, bold: true });
+      });
+      lastIdx = re.lastIndex;
+    }
+    if (lastIdx < para.length) {
+      para.slice(lastIdx).split(/(\s+)/).forEach((w) => {
+        if (w) tokens.push({ text: w, bold: false });
+      });
+    }
+
+    let line = [];
+    let lineW = 0;
+    const flushLine = () => {
+      let cx = startX;
+      for (const seg of line) {
+        ctx.font = `${seg.bold ? '700' : '400'} ${fontSize}px 'Plus Jakarta Sans', sans-serif`;
+        ctx.fillText(seg.text, cx, y);
+        cx += ctx.measureText(seg.text).width;
+      }
+      y += lineH;
+      line = [];
+      lineW = 0;
+    };
+
+    for (const tok of tokens) {
+      ctx.font = `${tok.bold ? '700' : '400'} ${fontSize}px 'Plus Jakarta Sans', sans-serif`;
+      const tw = ctx.measureText(tok.text).width;
+      if (lineW + tw > maxW && line.length > 0 && !/^\s+$/.test(tok.text)) {
+        flushLine();
+        if (y + fontSize > maxY) return;
+      }
+      if (line.length === 0 && /^\s+$/.test(tok.text)) continue;
+      line.push(tok);
+      lineW += tw;
+    }
+    if (line.length > 0) {
+      flushLine();
+      if (y + fontSize > maxY) return;
+    }
+  }
 }
 
 export function buildPageBlock(pg, idx) {
@@ -1284,7 +1472,7 @@ export class PageInstance {
       this.gestureState = 'PANNING';
       return;
     }
-    this.gestureState = (tool === 'pen' || tool === 'highlighter' || tool === 'eraser' || tool === 'rect' || tool === 'ellipse' || tool === 'line' || tool === 'arrow' || tool === 'curtain') ? 'DRAWING' : 'IDLE';
+    this.gestureState = (tool === 'pen' || tool === 'highlighter' || tool === 'eraser' || tool === 'rect' || tool === 'line' || tool === 'arrow' || tool === 'curtain') ? 'DRAWING' : 'IDLE';
 
     e.preventDefault();
     try {
@@ -1320,6 +1508,61 @@ export class PageInstance {
           }
           this.scheduleRender();
           return;
+        }
+      }
+    }
+
+    // Sticky Note Pin/Collapse button & Collapsed Pin click-to-expand check
+    if (tool !== 'eraser' && tool !== 'pen' && tool !== 'highlighter' && tool !== 'curtain' && tool !== 'laser') {
+      for (let i = this.elements.length - 1; i >= 0; i--) {
+        const el = this.elements[i];
+        if (el.type !== 'sticky') continue;
+        if (el.collapsed) {
+          const cx = el.x1 + STICKY_PIN_SIZE / 2;
+          const cy = el.y1 + STICKY_PIN_SIZE / 2;
+          if (Math.hypot(p.x - cx, p.y - cy) <= STICKY_PIN_SIZE / 2 + 6) {
+            this._stickyPinTap = { el, x: p.x, y: p.y, t: Date.now() };
+            this.selection = [el];
+            this.selected = el;
+            this.mode = 'move';
+            this._moveStart = {
+              x: p.x,
+              y: p.y,
+              snapshots: [{ el, x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2, points: null }],
+            };
+            this.invalidateCache(new Set([el]));
+            this.scheduleRender();
+            return;
+          }
+        } else if (mode !== 'view') {
+          const w = Math.max(96, el.x2 - el.x1);
+          const px = el.x1 + w - 13;
+          const py = el.y1 + 11;
+          if (Math.hypot(p.x - px, p.y - py) <= 13) {
+            el.collapsed = true;
+            this.setSelection([]);
+            this.pushUndo();
+            this.saveElements();
+            this.invalidateCache();
+            this.scheduleRender();
+            this.hooks.onToast?.('Sticky note pinned', 'success');
+            return;
+          }
+          // Bottom-right corner quick resize handle (even without prior selection)
+          const h = Math.max(64, el.y2 - el.y1);
+          if (Math.abs(p.x - (el.x1 + w)) < 16 && Math.abs(p.y - (el.y1 + h)) < 16) {
+            this.selection = [el];
+            this.selected = el;
+            this.mode = 'resize';
+            this._resizeHandle = 'se';
+            this._resizeStart = {
+              x: p.x,
+              y: p.y,
+              snap: { x1: el.x1, y1: el.y1, x2: el.x2, y2: el.y2, size: el.size },
+            };
+            this.invalidateCache(new Set([el]));
+            return;
+          }
         }
       }
     }
@@ -1523,7 +1766,7 @@ export class PageInstance {
       return;
     }
 
-    if (tool === 'rect' || tool === 'ellipse' || tool === 'line' || tool === 'arrow') {
+    if (tool === 'rect' || tool === 'line' || tool === 'arrow') {
       this.mode = 'draw-shape';
       this.drawState = {
         type: tool,
@@ -1883,6 +2126,20 @@ export class PageInstance {
       if (this.selection.some((el) => el !== this.pageElement)) this.saveElements();
     }
 
+    // Collapsed Sticky Note Pin: tap (< 6px move) expands it; drag moves its pin position!
+    if (this._stickyPinTap) {
+      const tap = this._stickyPinTap;
+      this._stickyPinTap = null;
+      const pt = this.getPt(e);
+      if (Math.hypot(pt.x - tap.x, pt.y - tap.y) < 7 && Date.now() - tap.t < 420) {
+        tap.el.collapsed = false;
+        this.pushUndo();
+        this.saveElements();
+        this.invalidateCache();
+        this.scheduleRender();
+      }
+    }
+
     if (this.hooks.getMode() !== 'view' && tool && tool !== 'select' && tool !== 'pan') {
       this.hooks.onReturnToDefault();
     }
@@ -1977,7 +2234,19 @@ export class PageInstance {
   }
 
   createSticky(x, y) {
-    const s = { type: 'sticky', x1: x, y1: y, x2: x + 190, y2: y + 124, text: '', bgColor: '#fde68a' };
+    const themeId = this.hooks.getToolState()?.stickyTheme || 'yellow';
+    const theme = STICKY_THEMES[themeId] || STICKY_THEMES.yellow;
+    const s = {
+      type: 'sticky',
+      x1: x,
+      y1: y,
+      x2: x + 220,
+      y2: y + 148,
+      text: '',
+      theme: theme.id,
+      bgColor: theme.bg,
+      collapsed: false,
+    };
     this.elements.push(s);
     this.setSelection([s]);
     this.invalidateCache();
@@ -1987,33 +2256,152 @@ export class PageInstance {
 
   _editStickyElement(el) {
     this._closeEditOverlay();
+    const curTheme = getStickyTheme(el);
+    if (!el.theme) el.theme = curTheme.id;
+    el.collapsed = false;
+
+    const card = document.createElement('div');
+    card.className = 'stickyEditorCard';
+    const w = Math.max(228, el.x2 - el.x1);
+    const h = Math.max(152, el.y2 - el.y1);
+    card.style.left = Math.max(4, Math.min(this.layout.CW - w - 4, el.x1)) + 'px';
+    card.style.top = Math.max(4, Math.min(this.layout.CH - h - 4, el.y1)) + 'px';
+    card.style.width = w + 'px';
+    card.style.minHeight = h + 'px';
+
+    const applyThemeStyles = (th) => {
+      card.style.background = th.bg;
+      card.style.borderColor = th.border;
+      card.style.color = th.ink;
+      hdr.style.background = th.header;
+      ta.style.color = th.ink;
+      lbl.textContent = th.label;
+      dots.querySelectorAll('.stColorDot').forEach((d) => {
+        d.classList.toggle('active', d.dataset.stheme === th.id);
+      });
+    };
+
+    const hdr = document.createElement('div');
+    hdr.className = 'stickyEditorHdr';
+    const lbl = document.createElement('span');
+    lbl.className = 'stickyEditorLbl';
+    const dots = document.createElement('div');
+    dots.className = 'stickyEditorColors';
+    Object.values(STICKY_THEMES).forEach((th) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'stColorDot';
+      btn.dataset.stheme = th.id;
+      btn.style.background = th.pin;
+      btn.title = th.label;
+      btn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      btn.addEventListener('click', () => {
+        el.theme = th.id;
+        el.bgColor = th.bg;
+        applyThemeStyles(th);
+        this.saveElements();
+        this.invalidateCache();
+        this.scheduleRender();
+      });
+      dots.appendChild(btn);
+    });
+
+    const hdrBtns = document.createElement('div');
+    hdrBtns.className = 'stickyEditorActions';
+    const pinBtn = document.createElement('button');
+    pinBtn.type = 'button';
+    pinBtn.className = 'stickyMiniAct';
+    pinBtn.title = 'Collapse to Pin';
+    pinBtn.textContent = 'Pin';
+    pinBtn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    pinBtn.addEventListener('click', () => {
+      el.collapsed = true;
+      finish(false);
+    });
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.className = 'stickyMiniAct done';
+    doneBtn.textContent = 'Done';
+    doneBtn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    doneBtn.addEventListener('click', () => finish(true));
+    hdrBtns.append(pinBtn, doneBtn);
+    hdr.append(lbl, dots, hdrBtns);
+
+    // Quick-Symbol & Bold formatting bar
+    const symBar = document.createElement('div');
+    symBar.className = 'stickySymBar';
+    const boldBtn = document.createElement('button');
+    boldBtn.type = 'button';
+    boldBtn.className = 'stickySymBtn bold';
+    boldBtn.title = 'Bold (**text**)';
+    boldBtn.textContent = 'B';
+    boldBtn.addEventListener('pointerdown', (ev) => ev.preventDefault());
+    boldBtn.addEventListener('click', () => {
+      const s = ta.selectionStart ?? ta.value.length;
+      const e = ta.selectionEnd ?? ta.value.length;
+      const sel = ta.value.slice(s, e);
+      const insert = sel ? `**${sel}**` : '**bold**';
+      ta.setRangeText(insert, s, e, 'end');
+      if (!sel) ta.setSelectionRange(s + 2, s + 6);
+      ta.focus();
+    });
+    symBar.appendChild(boldBtn);
+
+    STICKY_SYMBOLS.forEach((sym) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'stickySymBtn';
+      b.textContent = sym;
+      b.title = `Insert ${sym}`;
+      b.addEventListener('pointerdown', (ev) => ev.preventDefault());
+      b.addEventListener('click', () => {
+        const s = ta.selectionStart ?? ta.value.length;
+        const e = ta.selectionEnd ?? ta.value.length;
+        ta.setRangeText(sym, s, e, 'end');
+        ta.focus();
+      });
+      symBar.appendChild(b);
+    });
+
     const ta = document.createElement('textarea');
-    ta.className = 'inlineText';
-    ta.style.left = el.x1 + 6 + 'px';
-    ta.style.top = el.y1 + 6 + 'px';
-    ta.style.width = Math.max(80, el.x2 - el.x1 - 12) + 'px';
-    ta.style.height = Math.max(40, el.y2 - el.y1 - 12) + 'px';
-    ta.style.background = '#fef3c7';
-    ta.style.fontSize = '13.5px';
-    ta.style.color = '#1e293b';
+    ta.className = 'stickyEditorTa';
+    ta.placeholder = 'Write note… (use **bold** or tap symbols)';
     ta.value = el.text || '';
-    this.block.appendChild(ta);
+
+    card.append(hdr, symBar, ta);
+    this.block.appendChild(card);
+    applyThemeStyles(curTheme);
     ta.focus();
-    const finish = () => {
+
+    let closed = false;
+    const finish = (keepFocusReturn = true) => {
+      if (closed) return;
+      closed = true;
       el.text = ta.value;
-      ta.remove();
+      card.remove();
       this.pushUndo();
       this.saveElements();
       this.invalidateCache();
       this.scheduleRender();
       this.editOverlay = null;
-      this.hooks.onReturnToDefault();
+      if (keepFocusReturn) this.hooks.onReturnToDefault();
     };
-    ta.addEventListener('blur', finish);
+
     ta.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape') ta.blur();
+      ev.stopPropagation();
+      if (ev.key === 'Escape') finish(true);
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'b') {
+        ev.preventDefault();
+        boldBtn.click();
+      }
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+        ev.preventDefault();
+        finish(true);
+      }
     });
-    this.editOverlay = ta;
+
+    this.editOverlay = card;
+    this._finishStickyEdit = () => finish(false);
   }
 
   _closeEditOverlay() {

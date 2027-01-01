@@ -41,8 +41,6 @@
           <span id="homeSyncLabel">Cloud Sync</span>
         </button>
         <button id="homeCmdBtn" class="btn-ghost btn-icon" type="button" title="Command Palette (Ctrl+K)" aria-label="Command Palette"></button>
-        <button id="homeVaultBtn" class="btn-ghost btn-icon" type="button" title="Notes Vault (Ctrl+Shift+O)" aria-label="Notes Vault"></button>
-        <button id="homeGraphBtn" class="btn-ghost btn-icon" type="button" title="Knowledge Graph (Ctrl+Shift+G)" aria-label="Knowledge Graph"></button>
         <button id="homeShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="homeThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
       </div>
@@ -56,8 +54,8 @@
         <div id="homeStatsMeta" class="dashMeta">Loading workspace…</div>
       </div>
       <div class="dashActions">
-        <button id="btnSrsDeckHome" type="button" title="Opt-in Smart Revision Deck (Mistake & Revise pages)"></button>
-        <button id="btnRevPackHome" type="button" title="Export Mistakes / Starred Revision PDF Pack"></button>
+        <button id="btnSrsDeckHome" type="button" title="Opt-in Starred Revision Deck"></button>
+        <button id="btnRevPackHome" type="button" title="Export Starred / All Pages Revision PDF Pack"></button>
         <button id="btnExportBackup" type="button"></button>
         <button id="btnImportBackup" type="button"></button>
         <button id="btnNewFolder" type="button"></button>
@@ -95,8 +93,6 @@
           <span id="folderSyncLabel">Cloud Sync</span>
         </button>
         <button id="folderCmdBtn" class="btn-ghost btn-icon" type="button" title="Command Palette (Ctrl+K)" aria-label="Command Palette"></button>
-        <button id="folderVaultBtn" class="btn-ghost btn-icon" type="button" title="Notes Vault (Ctrl+Shift+O)" aria-label="Notes Vault"></button>
-        <button id="folderGraphBtn" class="btn-ghost btn-icon" type="button" title="Knowledge Graph (Ctrl+Shift+G)" aria-label="Knowledge Graph"></button>
         <button id="folderShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="folderThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
       </div>
@@ -124,47 +120,60 @@
 
 <!-- DOCUMENT EDITOR SCREEN -->
 <div id="screenDoc" class="screen">
-  <div id="topBar">
+  <div id="topBar" class="cleanTopBar">
     <button id="docBackBtn" class="btn-ghost btn-icon" type="button" title="Back"></button>
     <button id="docTitle" class="docTitleBtn" type="button" title="Click to rename document">Document</button>
+    <span id="topPageCounter" class="topPageCounter mono" title="Current page">1 / 1</span>
+    <button id="topStarBtn" class="btn-ghost btn-icon topStarBtn" type="button" title="Star this page" aria-label="Star this page"></button>
     <div class="topSpacer"></div>
     <span id="saveStatus"></span>
-    <div class="topActions">
-      <button id="docSyncBtn" class="syncBtn only-desktop" data-state="signed_out" type="button" title="Cloud Sync">
-        <span class="syncDot"></span>
-        <span id="docSyncLabel">Cloud Sync</span>
-      </button>
-      <div class="zoomCluster">
-        <button id="zoomOutBtn" type="button" title="Zoom out (Ctrl -)"></button>
-        <span id="zoomLevel">100%</span>
-        <button id="zoomInBtn" type="button" title="Zoom in (Ctrl +)"></button>
-        <button id="zoomResetBtn" class="only-desktop" type="button" title="Reset zoom (Ctrl 0)"></button>
-        <button id="zoomLockBtn" class="only-desktop" type="button" title="Toggle zoom lock (Z)"></button>
-      </div>
-      <button id="btnFitMode" class="only-mobile" type="button" title="Switch between full-width PDF view and JEE margin space"></button>
+    <div class="topActions cleanTopActions">
+      <button id="btnUndo" class="btn-ghost btn-icon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+      <button id="btnRedo" class="btn-ghost btn-icon" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+      <button id="btnToolsDockToggle" class="btn-ghost topToolsBtn" type="button" title="Show / Hide Drawing Tools" aria-label="Tools" aria-pressed="true"></button>
       <div class="topSep only-desktop"></div>
-      <button id="btnUploadDoc" type="button" title="Upload PDF or images"></button>
-      <button id="btnBlankTemplateDoc" class="only-desktop" type="button" title="Insert procedural blank page"></button>
-      <button id="btnPalmReject" class="btn-ghost btn-icon" type="button" title="Palm Rejection (Stylus Only)" aria-label="Palm Rejection" aria-pressed="false"></button>
-      <button id="btnViewLayout" class="btn-ghost only-desktop" type="button" title="Toggle Flip / Scroll Layout"></button>
-      <button id="btnSplitWorkspace" class="btn-ghost btn-icon only-desktop" type="button" title="Split-Screen Workspace (Ctrl+\)" aria-label="Split-Screen Workspace" aria-pressed="false"></button>
-      <button id="btnScratchpad" class="btn-ghost btn-icon only-desktop" type="button" title="Floating Rough Scratchpad (S)" aria-label="Floating Rough Scratchpad"></button>
-      <button id="btnPageInfo" class="btn-ghost btn-icon only-desktop" type="button" title="Page Info & Linked Mentions" aria-label="Page Info"></button>
-      <button id="btnZenMode" class="btn-ghost btn-icon" type="button" title="Zen Reader Mode (Alt+R)" aria-label="Zen Reader Mode" aria-pressed="false"></button>
-      <button id="btnRevPackDoc" type="button" title="Revision Pack PDF Export (Mistakes / Starred / Tags)"></button>
-      <button id="btnExportPdf" type="button" title="Export PDF"></button>
-      <button id="toolbarToggle" class="btn-icon only-desktop" type="button" title="Toggle Toolbar"></button>
-      <button id="btnPresent" class="only-desktop" type="button"></button>
-      <button id="btnViewMode" class="only-desktop" type="button"></button>
-      <button id="docCmdBtn" class="btn-ghost btn-icon" type="button" title="Command Palette (Ctrl+K)" aria-label="Command Palette"></button>
-      <button id="docVaultBtn" class="btn-ghost btn-icon" type="button" title="Notes Vault (Ctrl+Shift+O)" aria-label="Notes Vault"></button>
-      <button id="docGraphBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Knowledge Graph (Ctrl+Shift+G)" aria-label="Knowledge Graph"></button>
-      <button id="docShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
-      <button id="docThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
+      <button id="btnPalmReject" class="btn-ghost btn-icon" type="button" title="Stylus Lock (Palm Rejection — ignore touch drawing)" aria-label="Stylus Lock" aria-pressed="false"></button>
+      <button id="btnPageTimer" class="btn-ghost btn-icon" type="button" title="Question Timer (Alt+T)" aria-label="Question Timer" aria-pressed="false"></button>
+      <button id="btnScratchpad" class="btn-ghost btn-icon" type="button" title="Slide-Out Rough Sheet (S)" aria-label="Rough Sheet" aria-pressed="false"></button>
+      <button id="btnSplitWorkspace" class="btn-ghost btn-icon" type="button" title="Page Note / Split Note (Ctrl+\)" aria-label="Split Note" aria-pressed="false"></button>
+      <button id="btnDocMoreMenu" class="btn-ghost btn-icon" type="button" title="More options" aria-label="More options" aria-expanded="false"></button>
     </div>
   </div>
 
-  <div id="toolbarBar" class="toolbarBar">
+  <!-- Clean Overflow Menu for Secondary Doc Controls -->
+  <div id="docMorePopover" class="docMorePopover" hidden role="menu" aria-label="Document options">
+    <div class="dmpRow dmpZoomRow">
+      <button id="zoomOutBtn" type="button" title="Zoom out (Ctrl -)"></button>
+      <span id="zoomLevel" class="mono">100%</span>
+      <button id="zoomInBtn" type="button" title="Zoom in (Ctrl +)"></button>
+      <button id="zoomResetBtn" type="button" title="Reset zoom (Ctrl 0)"></button>
+      <button id="zoomLockBtn" type="button" title="Toggle zoom lock (Z)"></button>
+    </div>
+    <button id="btnFitMode" class="dmpItem only-mobile" type="button" title="Switch between full-width PDF view and margin space"></button>
+    <div class="dmpSep"></div>
+    <button id="btnUploadDoc" class="dmpItem" type="button" title="Upload PDF or images"></button>
+    <button id="btnBlankTemplateDoc" class="dmpItem" type="button" title="Insert procedural blank page">Blank Template</button>
+    <button id="btnViewLayout" class="dmpItem" type="button" title="Toggle Flip / Scroll Layout"></button>
+    <button id="btnZenMode" class="dmpItem" type="button" title="Zen Reader Mode (Alt+R)">Zen Reader Mode</button>
+    <button id="btnPageInfo" class="dmpItem" type="button" title="Page Info">Page Info</button>
+    <div class="dmpSep"></div>
+    <button id="btnRevPackDoc" class="dmpItem" type="button" title="Revision Pack PDF Export (Starred / All)">Revision PDF</button>
+    <button id="btnExportPdf" class="dmpItem" type="button" title="Export PDF"></button>
+    <button id="btnPresent" class="dmpItem only-desktop" type="button"></button>
+    <button id="btnViewMode" class="dmpItem only-desktop" type="button"></button>
+    <div class="dmpSep"></div>
+    <button id="docSyncBtn" class="dmpItem syncBtn" data-state="signed_out" type="button" title="Cloud Sync">
+      <span class="syncDot"></span>
+      <span id="docSyncLabel">Cloud Sync</span>
+    </button>
+    <button id="docCmdBtn" class="dmpItem" type="button" title="Command Palette (Ctrl+K)">Command Palette</button>
+    <button id="docShortcutsBtn" class="dmpItem only-desktop" type="button" title="Keyboard Shortcuts">Shortcuts</button>
+    <button id="docThemeBtn" class="dmpItem" type="button" title="Themes">Theme Studio</button>
+    <button id="toolbarToggle" type="button" hidden></button>
+  </div>
+
+  <!-- Collapsible Floating Drawing & Laser Tool Dock -->
+  <div id="toolbarBar" class="toolbarBar floatingToolDock" role="toolbar" aria-label="Drawing tools">
     <div class="toolGroup">
       <button class="toolBtn active" data-tool="select" title="Select (V)" type="button"></button>
       <button class="toolBtn" data-tool="pan" title="Pan (G or Space)" type="button"></button>
@@ -175,7 +184,7 @@
       <button class="toolBtn" data-tool="highlighter" title="Highlighter (H)" type="button"></button>
       <button class="toolBtn" data-tool="eraser" title="Eraser (E)" type="button"></button>
       <select id="eraserMode" class="toolSelect" title="Eraser mode">
-        <option value="full">Full Stroke</option>
+        <option value="full">Full</option>
         <option value="free">Precision</option>
       </select>
       <button class="toolBtn ephemeral" data-tool="laser" title="Laser Pointer (K)" type="button"></button>
@@ -184,7 +193,6 @@
     <div class="toolSep"></div>
     <div class="toolGroup">
       <button class="toolBtn" data-tool="rect" title="Rectangle (R)" type="button"></button>
-      <button class="toolBtn" data-tool="ellipse" title="Ellipse (O)" type="button"></button>
       <button class="toolBtn" data-tool="line" title="Line (L)" type="button"></button>
       <button class="toolBtn" data-tool="arrow" title="Arrow (A)" type="button"></button>
     </div>
@@ -192,10 +200,16 @@
     <div class="toolGroup">
       <button class="toolBtn textGlyph" data-tool="text" title="Text (T)" type="button">T</button>
       <button class="toolBtn" data-tool="sticky" title="Sticky Note (N)" type="button"></button>
+      <div class="stickyThemeDots" title="Default Sticky Note theme">
+        <button type="button" class="stDockDot active" data-stdot="yellow" style="background:#eab308" title="Yellow: Concept"></button>
+        <button type="button" class="stDockDot" data-stdot="pink" style="background:#f43f5e" title="Pink: Trap/Alert"></button>
+        <button type="button" class="stDockDot" data-stdot="blue" style="background:#3b82f6" title="Blue: Formula"></button>
+        <button type="button" class="stDockDot" data-stdot="green" style="background:#22c55e" title="Green: Trick/Shortcut"></button>
+      </div>
       <button class="toolBtn" data-tool="image" title="Insert Image" type="button"></button>
-      <button class="toolBtn" data-tool="curtain" title="Cloze Tape / Solution Curtain (X / M)" type="button"></button>
+      <button class="toolBtn" data-tool="curtain" title="Cloze Tape (X / M)" type="button"></button>
       <button class="toolBtn" id="btnRevealAllTapes" title="Reveal / Hide All Cloze Tapes" type="button"></button>
-      <button class="toolBtn" id="drawLockBtn" title="Draw-Lock & Palm Rejection (touch-action: none)" type="button"></button>
+      <button class="toolBtn" id="drawLockBtn" title="Draw-Lock (touch-action: none)" type="button"></button>
     </div>
     <div class="toolSep"></div>
     <div class="toolGroup colorWrap">
@@ -222,11 +236,6 @@
         <option value="dashed">Dashed</option>
         <option value="dotted">Dotted</option>
       </select>
-    </div>
-    <div class="toolSep"></div>
-    <div class="toolGroup">
-      <button class="toolBtn" id="btnUndo" title="Undo (Ctrl+Z)" type="button"></button>
-      <button class="toolBtn" id="btnRedo" title="Redo (Ctrl+Y)" type="button"></button>
       <button class="toolBtn" id="btnClearPage" title="Clear Page Annotations" type="button"></button>
     </div>
   </div>
@@ -236,7 +245,22 @@
 
   <div id="mobileSplitTabs" class="mobileSplitTabs only-mobile" hidden>
     <button type="button" data-mstab="page" class="active">Page</button>
-    <button type="button" data-mstab="note">Note</button>
+    <button type="button" data-mstab="note">Page Note</button>
+  </div>
+
+  <!-- Optional Per-Page Question Timer Corner Pill -->
+  <div id="pageTimerPill" class="pageTimerPill" hidden role="region" aria-label="Question timer">
+    <button type="button" id="timerModeBtn" class="ptChip" title="Switch Stopwatch / Countdown">SW</button>
+    <span id="timerDisplay" class="ptDisplay mono">00:00</span>
+    <select id="timerPresetSel" class="ptPreset" title="Countdown duration" hidden>
+      <option value="60">1m</option>
+      <option value="120" selected>2m</option>
+      <option value="180">3m</option>
+      <option value="300">5m</option>
+    </select>
+    <button type="button" id="timerToggleBtn" class="ptAct" title="Start / Pause">▶</button>
+    <button type="button" id="timerResetBtn" class="ptAct" title="Reset">↺</button>
+    <button type="button" id="timerCloseBtn" class="ptAct" title="Hide timer">×</button>
   </div>
 
   <div id="docWorkspace" class="docWorkspace" data-mobile-tab="page">
@@ -250,15 +274,40 @@
       </div>
     </div>
     <div id="splitDivider" class="splitDivider" role="separator" aria-orientation="vertical" aria-label="Resize split pane" hidden></div>
-    <section id="splitNotePane" class="splitNotePane" aria-label="Linked Vault Note" hidden>
+    <section id="splitNotePane" class="splitNotePane" aria-label="Per-page Note" hidden>
       <div class="splitNoteTopBar">
-        <span class="splitNoteTitle">Split Note</span>
+        <span id="pageNoteTitle" class="splitNoteTitle">Page Note</span>
         <div class="splitNoteTopBtns">
+          <div class="pnModeSeg" role="tablist" aria-label="Note mode">
+            <button type="button" class="pnModeBtn" data-pnmode="edit">Write</button>
+            <button type="button" class="pnModeBtn active" data-pnmode="split">Split</button>
+            <button type="button" class="pnModeBtn" data-pnmode="preview">Read</button>
+          </div>
           <button id="btnSplitSwap" class="btn-ghost btn-icon" type="button" title="Swap Sides" aria-label="Swap Sides"></button>
-          <button id="btnSplitClose" class="btn-ghost btn-icon" type="button" title="Close Split View" aria-label="Close Split View"></button>
+          <button id="btnSplitClose" class="btn-ghost btn-icon" type="button" title="Close Split Note" aria-label="Close Split Note"></button>
         </div>
       </div>
-      <div id="splitNotePaneBody" class="splitNotePaneBody"></div>
+      <div class="pnSymBar" aria-label="Quick formatting and symbols">
+        <button type="button" data-pnsym="bold" title="Bold"><strong>B</strong></button>
+        <button type="button" data-pnsym="math" title="Inline Math ($...$)">$x$</button>
+        <button type="button" data-pnsym="check" title="Checklist">☑</button>
+        <button type="button" data-pnsym="→">→</button>
+        <button type="button" data-pnsym="Δ">Δ</button>
+        <button type="button" data-pnsym="θ">θ</button>
+        <button type="button" data-pnsym="π">π</button>
+        <button type="button" data-pnsym="√">√</button>
+        <button type="button" data-pnsym="²">²</button>
+        <button type="button" data-pnsym="³">³</button>
+        <button type="button" data-pnsym="≠">≠</button>
+        <button type="button" data-pnsym="≈">≈</button>
+      </div>
+      <div id="pageNoteBody" class="pageNoteBody mode-split">
+        <textarea id="pageNoteTextarea" class="pageNoteTextarea" placeholder="Notes, key formula, or shortcuts for this page…&#10;Supports **bold**, $LaTeX$ math, and - [ ] checklists." spellcheck="true"></textarea>
+        <div id="pageNotePreview" class="pageNotePreview"></div>
+      </div>
+      <footer class="pnStatusBar">
+        <span id="pageNoteSaveHint">Synced per page</span>
+      </footer>
     </section>
   </div>
 
@@ -377,16 +426,6 @@
       <button id="navEyeComfortBtn" class="sheetActBtn" type="button"></button>
     </div>
 
-    <div class="sheetSectionLabel">Tag this screenshot</div>
-    <div id="navTagRow" class="sheetTagRow">
-      <button class="sheetTagBtn" data-tag="" type="button">None</button>
-      <button class="sheetTagBtn" data-tag="Formula" type="button">Formula</button>
-      <button class="sheetTagBtn" data-tag="PYQ" type="button">PYQ</button>
-      <button class="sheetTagBtn" data-tag="Doubt" type="button">Doubt</button>
-      <button class="sheetTagBtn" data-tag="Mistake" type="button">Mistake</button>
-      <button class="sheetTagBtn" data-tag="Revise" type="button">Revise</button>
-    </div>
-
     <div class="sheetSectionRow">
       <span class="sheetSectionLabel">Quick filter</span>
       <button id="navFilterToggle" class="sheetFilterBtn" type="button">All Pages</button>
@@ -500,7 +539,6 @@
         <div><span>Eraser</span><kbd>E</kbd></div>
         <div><span>Laser</span><kbd>K</kbd></div>
         <div><span>Rectangle</span><kbd>R</kbd></div>
-        <div><span>Ellipse</span><kbd>O</kbd></div>
         <div><span>Line</span><kbd>L</kbd></div>
         <div><span>Arrow</span><kbd>A</kbd></div>
         <div><span>Text</span><kbd>T</kbd></div>
@@ -539,13 +577,12 @@
         <div><span>Delete selected</span><kbd>Del</kbd></div>
         <div><span>Restore deleted</span><kbd>Ctrl Z</kbd></div>
         <div><span>Command Palette</span><kbd>Ctrl K</kbd></div>
-        <div><span>Notes Vault</span><kbd>Ctrl Shift O</kbd></div>
-        <div><span>Knowledge Graph</span><kbd>Ctrl Shift G</kbd></div>
         <div><span>Zen Reader Mode</span><kbd>Alt R</kbd></div>
-        <div><span>Split Workspace</span><kbd>Ctrl \</kbd></div>
+        <div><span>Page / Split Note</span><kbd>Ctrl \</kbd></div>
+        <div><span>Question Timer</span><kbd>Alt T</kbd></div>
         <div><span>Cloze Tape</span><kbd>X / M</kbd></div>
         <div><span>Clear Laser</span><kbd>Shift K</kbd></div>
-        <div><span>Rough Scratchpad</span><kbd>S (Editor)</kbd></div>
+        <div><span>Rough Sheet</span><kbd>S (Editor)</kbd></div>
       </div>
     </div>
   </div>
@@ -573,7 +610,6 @@
       <button id="rvCloseBtn" class="rvIconBtn" type="button" aria-label="Close fullscreen viewer"></button>
       <div class="rvCounterWrap">
         <span id="rvPageCounter" class="rvPageCounter">1 / 1</span>
-        <span id="rvTagBadge" class="rvTagBadge" hidden></span>
       </div>
       <div class="rvTopRight">
         <button id="rvNightBtn" class="rvIconBtn" type="button" title="Selective Night Invert (keeps pen colors accurate)" aria-label="Night invert"></button>
@@ -671,11 +707,6 @@
       <label>Include pages</label>
       <div class="revPdfChips" id="revPdfFilterChips">
         <button type="button" class="revChip active" data-rfilter="starred">Starred</button>
-        <button type="button" class="revChip" data-rfilter="Mistake">Mistake</button>
-        <button type="button" class="revChip" data-rfilter="Doubt">Doubt</button>
-        <button type="button" class="revChip" data-rfilter="Formula">Formula</button>
-        <button type="button" class="revChip" data-rfilter="PYQ">PYQ</button>
-        <button type="button" class="revChip" data-rfilter="Revise">Revise</button>
         <button type="button" class="revChip" data-rfilter="all">All Pages</button>
       </div>
     </div>
@@ -727,144 +758,30 @@
   </div>
 </div>
 
-<!-- OBSIDIAN MARKDOWN NOTES VAULT -->
-<div id="obsidianVaultModal" class="modalBackdrop obsBackdrop" aria-hidden="true">
-  <div class="obsVaultShell" role="dialog" aria-modal="true" aria-label="Notes Vault">
-    <aside class="obsVaultSidebar">
-      <div class="obsVaultSideTop">
-        <div class="obsVaultBrand">
-          <span id="obsVaultBrandIcon"></span>
-          <strong>Vault Notes</strong>
-        </div>
-        <div class="obsVaultSideBtns">
-          <button id="obsDailyNoteBtn" class="btn-ghost btn-icon" type="button" title="Today's Daily Note" aria-label="Daily note"></button>
-          <button id="obsNewNoteBtn" class="btn-ghost btn-icon" type="button" title="New Note" aria-label="New note"></button>
-          <button id="obsVaultGraphBtn" class="btn-ghost btn-icon" type="button" title="Open Graph View" aria-label="Graph view"></button>
-          <button id="obsVaultCloseSide" class="btn-ghost btn-icon obsMobileOnly" type="button" title="Close" aria-label="Close"></button>
-        </div>
-      </div>
-      <div class="obsVaultSearchWrap">
-        <input id="obsNoteSearch" class="obsNoteSearch" type="search" placeholder="Search notes or #tags…" autocomplete="off"/>
-      </div>
-      <div id="obsTagBar" class="obsTagBar"></div>
-      <div id="obsNoteList" class="obsNoteList"></div>
-      <div class="obsVaultSideFoot">
-        <button id="obsImportMdBtn" class="obsMiniBtn" type="button">Import .md</button>
-        <button id="obsExportAllMdBtn" class="obsMiniBtn" type="button">Export all</button>
-      </div>
-    </aside>
-
-    <section class="obsVaultMain">
-      <header class="obsNoteHeader">
-        <button id="obsMobileBackBtn" class="btn-ghost btn-icon obsMobileOnly" type="button" aria-label="All notes"></button>
-        <input id="obsNoteTitle" class="obsNoteTitle" type="text" placeholder="Untitled note…" autocomplete="off"/>
-        <div class="obsNoteActions">
-          <div class="obsModeSeg" role="tablist" aria-label="Editor view">
-            <button type="button" class="obsModeBtn" data-mode="edit">Write</button>
-            <button type="button" class="obsModeBtn active" data-mode="split">Split</button>
-            <button type="button" class="obsModeBtn" data-mode="preview">Read</button>
-          </div>
-          <select id="obsTemplateSelect" class="obsTplSelect" aria-label="Insert template" title="Insert note template">
-            <option value="">Template…</option>
-            <option value="daily">Daily Log</option>
-            <option value="formula">Formula Sheet</option>
-            <option value="mistake">Mistake Analysis</option>
-            <option value="chapter">Chapter Summary</option>
-          </select>
-          <button id="obsPinNoteBtn" class="btn-ghost btn-icon" type="button" title="Pin note" aria-label="Pin note"></button>
-          <button id="obsExportMdBtn" class="btn-ghost btn-icon" type="button" title="Download .md" aria-label="Download Markdown"></button>
-          <button id="obsDeleteNoteBtn" class="btn-ghost btn-icon danger" type="button" title="Delete note" aria-label="Delete note"></button>
-          <button id="obsVaultClose" class="btn-ghost btn-icon" type="button" title="Close (Esc)" aria-label="Close vault"></button>
-        </div>
-      </header>
-
-      <div class="obsFormatBar" id="obsFormatBar" aria-label="Markdown formatting">
-        <button type="button" data-md="bold" title="Bold"><strong>B</strong></button>
-        <button type="button" data-md="italic" title="Italic"><em>I</em></button>
-        <button type="button" data-md="heading" title="Heading">H2</button>
-        <button type="button" data-md="code" title="Inline code">&lt;/&gt;</button>
-        <button type="button" data-md="check" title="Checklist">☑</button>
-        <button type="button" data-md="callout" title="Note Callout">Callout</button>
-        <button type="button" data-md="wikilink" title="Insert [[Wikilink]]">[[ ]]</button>
-        <button type="button" data-md="table" title="Insert table">Table</button>
-        <button type="button" data-md="hr" title="Divider">—</button>
-      </div>
-
-      <div id="obsEditorBody" class="obsEditorBody mode-split">
-        <div class="obsWritePane">
-          <textarea id="obsNoteTextarea" class="obsNoteTextarea" placeholder="Start writing in Markdown…&#10;&#10;Use [[Document or Note]] to link pages, #tags to organize, - [ ] for checklists, and > [!NOTE] for callouts." spellcheck="true"></textarea>
-          <div id="obsLinkSuggest" class="obsLinkSuggest" hidden></div>
-        </div>
-        <div id="obsPreviewPane" class="obsPreviewPane"></div>
-      </div>
-
-      <div id="obsBacklinksPanel" class="obsBacklinksPanel"></div>
-
-      <footer class="obsStatusBar">
-        <span id="obsWordCount">0 words</span>
-        <span id="obsReadTime">0 min read</span>
-        <span id="obsLinkStats">0 links</span>
-        <span class="obsStatusSpacer"></span>
-        <span id="obsSaveHint">Saved locally</span>
-      </footer>
-    </section>
-  </div>
-  <input id="obsImportFileInput" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple style="display:none"/>
-</div>
-
-<!-- OBSIDIAN INTERACTIVE KNOWLEDGE GRAPH -->
-<div id="obsidianGraphModal" class="modalBackdrop obsBackdrop" aria-hidden="true">
-  <div class="obsGraphShell" role="dialog" aria-modal="true" aria-label="Knowledge Graph">
-    <header class="obsGraphHeader">
-      <div class="obsGraphTitleRow">
-        <span id="obsGraphBrandIcon"></span>
-        <strong>Knowledge Graph</strong>
-        <span id="obsGraphCounts" class="obsGraphCounts"></span>
-      </div>
-      <div class="obsGraphFilters">
-        <button type="button" class="obsGraphFilter active" data-gtype="folder">Folders</button>
-        <button type="button" class="obsGraphFilter active" data-gtype="doc">Documents</button>
-        <button type="button" class="obsGraphFilter active" data-gtype="note">Notes</button>
-        <button type="button" class="obsGraphFilter active" data-gtype="tag">#Tags</button>
-        <button type="button" id="obsGraphResetBtn" class="obsMiniBtn">Reset</button>
-        <button type="button" id="obsGraphClose" class="btn-ghost btn-icon" aria-label="Close graph"></button>
-      </div>
-    </header>
-    <div class="obsGraphCanvasWrap">
-      <canvas id="obsGraphCanvas"></canvas>
-      <div id="obsGraphTooltip" class="obsGraphTooltip" hidden></div>
-      <div class="obsGraphLegend">
-        <span><i class="lg-folder"></i>Folder</span>
-        <span><i class="lg-doc"></i>Document</span>
-        <span><i class="lg-note"></i>Note</span>
-        <span><i class="lg-tag"></i>Tag</span>
-        <span class="obsGraphHint">Drag nodes · Scroll to zoom · Click to open</span>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- FLOATING ROUGH SCRATCHPAD (S in Editor) -->
-<div id="roughScratchpad" class="roughScratchpad" hidden aria-hidden="true" role="region" aria-label="Rough scratchpad">
-  <div id="scratchpadDragHandle" class="scratchpadHeader">
-    <strong>Scratchpad</strong>
+<!-- SLIDE-OUT ROUGH SHEET (Eduniti Dark Dotted, Right Side) -->
+<aside id="roughScratchpad" class="roughSheetDrawer" aria-hidden="true" role="region" aria-label="Slide-out rough sheet">
+  <div class="scratchpadHeader">
+    <strong>Rough Sheet</strong>
     <div id="scratchpadColors" class="padSwatchRow"></div>
+    <button type="button" id="btnPadEraser" class="obsMiniBtn" title="Toggle eraser">Eraser</button>
     <div class="scratchpadBtns">
       <button type="button" id="btnPadClear" class="obsMiniBtn">Clear</button>
-      <button type="button" id="btnPadPin" class="obsMiniBtn primary">Pin to Page</button>
-      <button type="button" id="btnPadClose" class="btn-ghost btn-icon" aria-label="Close scratchpad"></button>
+      <button type="button" id="btnPadPin" class="obsMiniBtn primary" title="Pin rough work onto page">Pin</button>
+      <button type="button" id="btnPadClose" class="btn-ghost btn-icon" aria-label="Close rough sheet"></button>
     </div>
   </div>
-  <canvas id="scratchpadCanvas"></canvas>
-</div>
+  <div class="roughSheetCanvasWrap">
+    <canvas id="scratchpadCanvas"></canvas>
+  </div>
+</aside>
 
-<!-- OPT-IN SMART SPACED-REPETITION DECK -->
+<!-- OPT-IN SMART SPACED-REPETITION DECK (Starred Pages) -->
 <div id="srsDeckModal" class="modalBackdrop" aria-hidden="true">
   <div class="modalCard srsDeckCard" role="dialog" aria-modal="true" aria-labelledby="srsDeckTitle">
     <div class="modalHeader">
       <div>
-        <h2 id="srsDeckTitle">Smart Revision Deck</h2>
-        <div id="srsCardMeta" class="dashMeta">Optional Mistake &amp; Revise queue</div>
+        <h2 id="srsDeckTitle">Starred Revision Deck</h2>
+        <div id="srsCardMeta" class="dashMeta">Optional Starred pages review queue</div>
       </div>
       <div class="srsHeaderRight">
         <span id="srsQueueCount" class="mono srsCountBadge">0 / 0</span>

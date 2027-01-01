@@ -79,6 +79,8 @@ import {
   togglePalmRejection,
   toggleAllClozeTapes,
   toggleScratchpad,
+  toggleToolsDock,
+  togglePageTimer,
   openSrsDeck,
   togglePageInfoDrawer,
   updateZenMiniPill,
@@ -191,6 +193,7 @@ const toolState = {
   spotlightShape: 'circle',
   spotlightSize: 110,
   eraserMode: 'full',
+  stickyTheme: 'yellow',
 };
 
 if (IS_MOBILE) document.body.classList.add('is-mobile');
@@ -274,7 +277,6 @@ function renderStaticIcons() {
     eraser: 'eraser',
     laser: 'laser',
     rect: 'rect',
-    ellipse: 'ellipse',
     line: 'line',
     arrow: 'arrow',
     sticky: 'sticky',
@@ -336,6 +338,7 @@ function persistToolState() {
     spotlightShape: toolState.spotlightShape,
     spotlightSize: toolState.spotlightSize,
     eraserMode: toolState.eraserMode,
+    stickyTheme: toolState.stickyTheme || 'yellow',
   }).catch(() => {});
 }
 
@@ -535,6 +538,7 @@ function buildLocalMergePayload() {
         annotationsHidden: !!pg.annotationsHidden,
         starred: !!pg.starred,
         tag: pg.tag || '',
+        note: typeof pg.note === 'string' ? pg.note : '',
         pageElement: pg.pageElement || null,
         updatedAt: pg.updatedAt || doc.updatedAt || 0,
       });
@@ -856,6 +860,7 @@ async function mergeRemotePagesTree(pagesTree) {
         ex.annotationsHidden = !!pm.annotationsHidden;
         ex.starred = !!pm.starred;
         ex.tag = pm.tag || '';
+        if (typeof pm.note === 'string') ex.note = pm.note;
         ex.pageElement = pm.pageElement || ex.pageElement;
         ex.updatedAt = pm.updatedAt || ex.updatedAt;
         metaWrites.push(putPageMeta(docId, ex).catch(() => {}));
@@ -888,6 +893,7 @@ async function mergeRemotePagesTree(pagesTree) {
           annotationsHidden: !!pm.annotationsHidden,
           starred: !!pm.starred,
           tag: pm.tag || '',
+          note: typeof pm.note === 'string' ? pm.note : '',
           pageElement: pm.pageElement || null,
           updatedAt: pm.updatedAt || 0,
           elementsUpdatedAt: 0,
@@ -1150,7 +1156,6 @@ function updateCursor() {
       highlighter: 'crosshair',
       eraser: 'crosshair',
       rect: 'crosshair',
-      ellipse: 'crosshair',
       line: 'crosshair',
       arrow: 'crosshair',
       text: 'text',
@@ -1487,11 +1492,6 @@ function updateViewerHeaderUI() {
   const pg = entry.pg;
   const counter = $('rvPageCounter');
   if (counter) counter.textContent = `${entry.idx + 1} / ${doc.pages.length}`;
-  const tagBadge = $('rvTagBadge');
-  if (tagBadge) {
-    tagBadge.hidden = !pg.tag;
-    tagBadge.textContent = pg.tag || '';
-  }
   const starBtn = $('rvStarBtn');
   if (starBtn) {
     starBtn.innerHTML = icon(pg.starred ? 'starFilled' : 'star', 'ic-sm');
@@ -2718,6 +2718,7 @@ async function togglePageStar(pageId) {
   await putPageMeta(doc.id, pg).catch(() => {});
   pushPageMeta(doc.id, pg);
   showToast(pg.starred ? 'Starred for revision' : 'Star removed', 'success');
+  updateTopPageControls();
   if (isMobileReaderViewport()) {
     showMobilePageChip(_gpdfActivePageNum, doc.pages.length);
     if (_rvOpen) updateViewerHeaderUI();
@@ -2729,22 +2730,6 @@ async function togglePageStar(pageId) {
   } else {
     renderSidebar();
   }
-}
-
-async function setPageTag(pageId, tag) {
-  const doc = getCurrentDoc();
-  if (!doc) return;
-  const pg = doc.pages.find((p) => p.id === pageId);
-  if (!pg) return;
-  pg.tag = pg.tag === tag ? '' : tag;
-  pg.updatedAt = Date.now();
-  await putPageMeta(doc.id, pg).catch(() => {});
-  pushPageMeta(doc.id, pg);
-  showToast(pg.tag ? `Tagged: ${pg.tag}` : 'Tag cleared', 'success');
-  if (isMobileReaderViewport()) {
-    if (_rvOpen) updateViewerHeaderUI();
-    refreshPageNavSheet();
-  } else renderSidebar();
 }
 
 async function rotatePage90(pageId) {
@@ -2872,7 +2857,7 @@ function refreshPageNavSheet() {
   const starredTotal = doc.pages.filter((p) => p.starred).length;
 
   $('navSheetPageLabel').textContent = `Page ${curIdx + 1} of ${doc.pages.length}`;
-  $('navSheetStarCount').textContent = `${starredTotal} starred${pg.tag ? ' · ' + pg.tag : ''}`;
+  $('navSheetStarCount').textContent = `${starredTotal} starred`;
   $('navJumpInput').max = String(doc.pages.length);
   $('navJumpInput').value = '';
 
@@ -2897,10 +2882,6 @@ function refreshPageNavSheet() {
   }
   updateWakeLockUI();
   updateInstallUI();
-
-  $$('#navTagRow .sheetTagBtn').forEach((btn) => {
-    btn.classList.toggle('active', (pg.tag || '') === (btn.dataset.tag || ''));
-  });
 
   const filtBtn = $('navFilterToggle');
   filtBtn.textContent = mobileStarredOnly ? `★ Starred (${starredTotal})` : `All Pages (${doc.pages.length})`;
@@ -3139,14 +3120,6 @@ function buildMobilePageCard(doc, pg, idx, visPos, isSwipe) {
   const numSpan = document.createElement('span');
   numSpan.textContent = `Page ${idx + 1}`;
   meta.appendChild(numSpan);
-  if (pg.tag) {
-    const dot = document.createElement('span');
-    dot.className = 'gpdfCardDot';
-    dot.textContent = '·';
-    const tagSpan = document.createElement('span');
-    tagSpan.textContent = pg.tag;
-    meta.append(dot, tagSpan);
-  }
   if (pg.starred) {
     const dot = document.createElement('span');
     dot.className = 'gpdfCardDot';
@@ -3660,11 +3633,34 @@ function toggleSidebar() {
   if (t) t.style.display = sb.classList.contains('open') ? 'none' : '';
 }
 
+function updateTopPageControls() {
+  const doc = getCurrentDoc();
+  const counter = $('topPageCounter');
+  const starBtn = $('topStarBtn');
+  if (!doc || !Array.isArray(doc.pages) || doc.pages.length === 0) {
+    if (counter) counter.textContent = '0 / 0';
+    if (starBtn) {
+      starBtn.innerHTML = icon('star', 'ic-sm');
+      starBtn.classList.remove('active');
+    }
+    return;
+  }
+  const idx = Math.max(0, doc.pages.findIndex((p) => p.id === activePageId));
+  const pg = doc.pages[idx];
+  if (counter) counter.textContent = `${idx + 1} / ${doc.pages.length}`;
+  if (starBtn) {
+    starBtn.innerHTML = icon(pg?.starred ? 'starFilled' : 'star', 'ic-sm');
+    starBtn.classList.toggle('active', !!pg?.starred);
+    starBtn.title = pg?.starred ? 'Remove star from this page' : 'Star this page for revision';
+  }
+}
+
 function updateSidebarActive() {
   $$('.pageSidebar .pgThumb').forEach((el) => {
     el.classList.toggle('active', el.dataset.pageId === activePageId);
     el.classList.toggle('selected', selectedPages.has(el.dataset.pageId));
   });
+  updateTopPageControls();
   updateSelBar();
 }
 
@@ -3784,12 +3780,6 @@ function renderSidebar() {
       st.className = 'thumbStarDot';
       st.textContent = '★';
       metaRow.appendChild(st);
-    }
-    if (pg.tag) {
-      const tg = document.createElement('span');
-      tg.className = 'thumbTagBadge';
-      tg.textContent = pg.tag;
-      metaRow.appendChild(tg);
     }
     thumb.appendChild(metaRow);
 
@@ -4744,14 +4734,18 @@ function syncToolControlsUI() {
   $('colorFill').value = toolState.fillColor;
   $('strokeWidth').value = String(toolState.strokeWidth);
   $('strokeStyle').value = toolState.strokeStyle;
-  $('laserColor').value = toolState.laserColor;
-  $('laserSize').value = String(toolState.laserSize);
-  $('laserFade').value = String(toolState.laserFade);
-  $('laserSizeVal').textContent = String(toolState.laserSize);
-  $('laserFadeVal').textContent = toolState.laserFade + 'ms';
-  $('laserMode').value = toolState.laserMode;
+  if ($('laserColor')) $('laserColor').value = toolState.laserColor;
+  if ($('laserSize')) $('laserSize').value = String(toolState.laserSize);
+  if ($('laserFade')) $('laserFade').value = String(toolState.laserFade);
+  if ($('laserSizeVal')) $('laserSizeVal').textContent = String(toolState.laserSize);
+  if ($('laserFadeVal')) $('laserFadeVal').textContent = toolState.laserFade + 'ms';
+  if ($('laserMode')) $('laserMode').value = toolState.laserMode;
   $('eraserMode').value = toolState.eraserMode;
   $('fillToggle').classList.toggle('active', !!toolState.fill);
+  const stTheme = toolState.stickyTheme || 'yellow';
+  $$('.stDockDot').forEach((dot) => {
+    dot.classList.toggle('active', dot.dataset.stdot === stTheme);
+  });
   const lb = $('lockBtn');
   lb.innerHTML = toolState.locked ? icon('lock') : icon('unlock');
   lb.classList.toggle('locked', !!toolState.locked);
@@ -4916,29 +4910,52 @@ function bindUI() {
     e.currentTarget.classList.toggle('active', toolState.fill);
     persistToolState();
   };
-  $('laserColor').oninput = (e) => { toolState.laserColor = e.target.value; persistToolState(); };
-  $('laserSize').oninput = (e) => {
-    toolState.laserSize = +e.target.value;
-    $('laserSizeVal').textContent = e.target.value;
-    persistToolState();
-  };
-  $('laserFade').oninput = (e) => {
-    toolState.laserFade = +e.target.value;
-    $('laserFadeVal').textContent = e.target.value + 'ms';
-    persistToolState();
-  };
-  $('laserMode').onchange = (e) => {
-    toolState.laserMode = e.target.value;
-    Object.values(pageInstances).forEach((inst) => {
-      const c = inst.laserCtx;
-      const { DPR, CW, CH } = inst.layout;
-      c.setTransform(DPR, 0, 0, DPR, 0, 0);
-      c.clearRect(0, 0, CW, CH);
-      inst.laserPoints = null;
-      inst.laserPointerPos = null;
-    });
-    persistToolState();
-  };
+  if ($('laserColor')) $('laserColor').oninput = (e) => { toolState.laserColor = e.target.value; persistToolState(); };
+  if ($('laserSize')) {
+    $('laserSize').oninput = (e) => {
+      toolState.laserSize = +e.target.value;
+      if ($('laserSizeVal')) $('laserSizeVal').textContent = e.target.value;
+      persistToolState();
+    };
+  }
+  if ($('laserFade')) {
+    $('laserFade').oninput = (e) => {
+      toolState.laserFade = +e.target.value;
+      if ($('laserFadeVal')) $('laserFadeVal').textContent = e.target.value + 'ms';
+      persistToolState();
+    };
+  }
+  if ($('laserMode')) {
+    $('laserMode').onchange = (e) => {
+      toolState.laserMode = e.target.value;
+      Object.values(pageInstances).forEach((inst) => {
+        const c = inst.laserCtx;
+        const { DPR, CW, CH } = inst.layout;
+        c.setTransform(DPR, 0, 0, DPR, 0, 0);
+        c.clearRect(0, 0, CW, CH);
+        inst.laserPoints = null;
+        inst.laserPointerPos = null;
+      });
+      persistToolState();
+    };
+  }
+  $$('.stDockDot').forEach((dot) => {
+    dot.onclick = () => {
+      const theme = dot.dataset.stdot || 'yellow';
+      toolState.stickyTheme = theme;
+      $$('.stDockDot').forEach((d) => d.classList.toggle('active', d.dataset.stdot === theme));
+      persistToolState();
+      if (mode === 'edit') setActiveTool('sticky');
+      showToast(`Sticky: ${theme.charAt(0).toUpperCase() + theme.slice(1)}`);
+    };
+  });
+  const topStarBtn = $('topStarBtn');
+  if (topStarBtn) {
+    topStarBtn.onclick = () => {
+      const pg = getActivePageObj();
+      if (pg) togglePageStar(pg.id);
+    };
+  }
   $('eraserMode').onchange = (e) => { toolState.eraserMode = e.target.value; persistToolState(); };
   $('btnUndo').onclick = () => { if (!undoActive()) restoreLastDeletedPage(); };
   $('btnRedo').onclick = redoActive;
@@ -5010,12 +5027,6 @@ function bindUI() {
     closePageNavSheet();
     await deleteSinglePage(pg.id);
   };
-  $$('#navTagRow .sheetTagBtn').forEach((btn) => {
-    btn.onclick = () => {
-      const pg = getActivePageObj();
-      if (pg) setPageTag(pg.id, btn.dataset.tag || '');
-    };
-  });
   $('navFilterToggle').onclick = () => {
     const doc = getCurrentDoc();
     if (!doc) return;
@@ -5104,8 +5115,6 @@ function bindUI() {
     if ($('dialogModal').classList.contains('open')) return;
     if (
       $('obsidianPaletteModal')?.classList.contains('open') ||
-      $('obsidianVaultModal')?.classList.contains('open') ||
-      $('obsidianGraphModal')?.classList.contains('open') ||
       $('themeStudioModal')?.classList.contains('open') ||
       $('srsDeckModal')?.classList.contains('open')
     ) {
@@ -5225,7 +5234,7 @@ function bindUI() {
     if (k === 'z') { toggleZoomLock(); return; }
     if (k === 'c') { $('lockBtn').click(); return; }
     if (k === 'x' || k === 's') return; // Handled by study-suite.js (Cloze Tape / Rough Scratchpad)
-    const toolKeys = { v: 'select', g: 'pan', p: 'pen', h: 'highlighter', e: 'eraser', k: 'laser', r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', t: 'text', n: 'sticky' };
+    const toolKeys = { v: 'select', g: 'pan', p: 'pen', h: 'highlighter', e: 'eraser', k: 'laser', r: 'rect', l: 'line', a: 'arrow', t: 'text', n: 'sticky' };
     if (toolKeys[k] && mode === 'edit' && !e.shiftKey && !e.altKey) setActiveTool(toolKeys[k]);
   });
 
@@ -5426,6 +5435,8 @@ function bindUI() {
   });
 
   await initObsidianTools({
+    getCurrentDoc,
+    getActivePageId: () => activePageId,
     getFolders: () => app.folders,
     getDocuments: () => app.documents,
     getThemes: () => THEMES,
@@ -5440,13 +5451,15 @@ function bindUI() {
     toggleSplitWorkspace,
     toggleViewLayout,
     togglePalmRejection,
+    toggleToolsDock,
+    togglePageTimer,
     selectClozeTool: () => setActiveTool('curtain'),
     toggleAllClozeTapes,
     clearOverlayLaser: clearActiveLaserWithToast,
     toggleScratchpad,
     openSrsDeck,
     togglePageInfoDrawer,
-    onVaultModalOpened: () => closeSplitWorkspace({ restore: true }),
+    pushPageMeta,
     applyTheme: (id) => {
       app.theme = applyThemeById(id, { persist: true, notify: true });
     },

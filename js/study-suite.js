@@ -4,21 +4,16 @@ import { icon } from './icons.js';
 import { showToast } from './ui-modals.js';
 import { putPageMeta } from './storage.js';
 import { drawElement, drawBlankTemplate } from './canvas-engine.js';
-import {
-  getBacklinksForDocPage,
-  getVaultMainElement,
-  restoreVaultMainElement,
-  prepareVaultForSplit,
-  openVaultModal,
-} from './obsidian-tools.js';
+import { loadActivePageNote } from './obsidian-tools.js';
 
 const LS_PALM = 'cb_palm_rejection';
 const LS_LAYOUT = 'cb_view_layout';
 const LS_SPLIT_RATIO = 'cb_split_ratio';
 const LS_SPLIT_SWAP = 'cb_split_swap';
+const LS_DOCK_COLLAPSED = 'cb_tools_dock_collapsed';
 
 const LASER_PRESETS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b'];
-const PAD_COLORS = ['#f8fafc', '#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#0f172a'];
+const PAD_COLORS = ['#f8fafc', '#facc15', '#60a5fa', '#f87171', '#34d399'];
 
 let _ctx = null;
 let _zenMode = false;
@@ -27,6 +22,8 @@ let _viewLayout = 'scroll'; // 'scroll' | 'flip'
 let _flipIndex = 0;
 let _palmRejection = false;
 let _tapesRevealed = false;
+let _dockCollapsed = false;
+let _moreOpen = false;
 let _splitOpen = false;
 let _splitRatio = 55; // default: Page left 55% / Note right 45%
 let _splitSwapped = false;
@@ -35,15 +32,26 @@ let _edgeSwipeLock = false;
 let _edgeNavTimer = null;
 let _pageObserver = null;
 
-// Rough Scratchpad state
+// Slide-Out Rough Sheet state
 let _padOpen = false;
 let _padDrawing = false;
-let _padColor = '#3b82f6';
+let _padEraser = false;
+let _padColor = '#f8fafc';
 let _padWidth = 3;
 let _padLastPt = null;
 let _padHasInk = false;
 
-// Smart SRS Deck state
+// Per-Page Question Timer state
+let _timerOpen = false;
+let _timerMode = 'sw'; // 'sw' | 'cd'
+let _timerRunning = false;
+let _timerInterval = null;
+let _timerPageId = null;
+let _timerElapsedByPage = new Map(); // pageId -> seconds elapsed
+let _timerCountdownSec = 120;
+let _timerRemainingByPage = new Map(); // pageId -> seconds remaining
+
+// Opt-In Starred SRS Deck state
 let _srsQueue = [];
 let _srsIdx = 0;
 let _srsRevealedIds = new Set();
@@ -70,8 +78,6 @@ function isAnyModalBlocking() {
   const ids = [
     'dialogModal',
     'obsidianPaletteModal',
-    'obsidianVaultModal',
-    'obsidianGraphModal',
     'themeStudioModal',
     'syncModal',
     'shortcutsModal',
@@ -82,6 +88,222 @@ function isAnyModalBlocking() {
     'srsDeckModal',
   ];
   return ids.some((id) => document.getElementById(id)?.classList.contains('open'));
+}
+
+// ---------- Collapsible Floating Tools Dock ----------
+
+export function setToolsDockCollapsed(collapsed, { persist = true, notify = false } = {}) {
+  _dockCollapsed = !!collapsed;
+  document.body.classList.toggle('tools-dock-collapsed', _dockCollapsed);
+  const btn = document.getElementById('btnToolsDockToggle');
+  if (btn) {
+    btn.classList.toggle('active', !_dockCollapsed);
+    btn.setAttribute('aria-pressed', !_dockCollapsed ? 'true' : 'false');
+    btn.title = _dockCollapsed ? 'Show Drawing Tools Dock' : 'Hide Drawing Tools Dock';
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(LS_DOCK_COLLAPSED, _dockCollapsed ? '1' : '0');
+    } catch (_) {}
+  }
+  if (notify) {
+    showToast(_dockCollapsed ? 'Tools dock hidden' : 'Tools dock shown');
+  }
+}
+
+export function toggleToolsDock() {
+  haptic(6);
+  setToolsDockCollapsed(!_dockCollapsed, { persist: true, notify: false });
+}
+
+// ---------- Overflow Menu (#btnDocMoreMenu -> #docMorePopover) ----------
+
+export function setDocMoreMenuOpen(open) {
+  const pop = document.getElementById('docMorePopover');
+  const btn = document.getElementById('btnDocMoreMenu');
+  if (!pop || !btn) return;
+  _moreOpen = !!open;
+  pop.hidden = !_moreOpen;
+  pop.classList.toggle('open', _moreOpen);
+  btn.classList.toggle('active', _moreOpen);
+  btn.setAttribute('aria-expanded', _moreOpen ? 'true' : 'false');
+}
+
+function bindDocMoreMenu() {
+  const btn = document.getElementById('btnDocMoreMenu');
+  const pop = document.getElementById('docMorePopover');
+  if (!btn || !pop) return;
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDocMoreMenuOpen(!_moreOpen);
+    haptic(5);
+  });
+
+  // Auto-close after clicking action items (except zoom cluster buttons)
+  pop.addEventListener('click', (e) => {
+    const item = e.target.closest('button.dmpItem');
+    if (item) {
+      setTimeout(() => setDocMoreMenuOpen(false), 30);
+    }
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!_moreOpen) return;
+    if (!pop.contains(e.target) && !btn.contains(e.target)) {
+      setDocMoreMenuOpen(false);
+    }
+  });
+}
+
+// ---------- Per-Page Question Timer (Alt + T) ----------
+
+function formatTimer(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function getTimerCurrentValue() {
+  const pid = _ctx?.getActivePageId?.() || '__none__';
+  if (_timerMode === 'cd') {
+    if (!_timerRemainingByPage.has(pid)) {
+      _timerRemainingByPage.set(pid, _timerCountdownSec);
+    }
+    return _timerRemainingByPage.get(pid);
+  }
+  return _timerElapsedByPage.get(pid) || 0;
+}
+
+function updateTimerUI() {
+  const pill = document.getElementById('pageTimerPill');
+  const disp = document.getElementById('timerDisplay');
+  const modeBtn = document.getElementById('timerModeBtn');
+  const preset = document.getElementById('timerPresetSel');
+  const toggleBtn = document.getElementById('timerToggleBtn');
+  const topBtn = document.getElementById('btnPageTimer');
+
+  if (pill) {
+    pill.hidden = !_timerOpen || !isDocScreenActive();
+    const val = getTimerCurrentValue();
+    const isDone = _timerMode === 'cd' && val <= 0;
+    pill.classList.toggle('is-running', _timerRunning);
+    pill.classList.toggle('is-done', isDone);
+  }
+  if (disp) disp.textContent = formatTimer(getTimerCurrentValue());
+  if (modeBtn) modeBtn.textContent = _timerMode === 'cd' ? 'CD' : 'SW';
+  if (preset) {
+    preset.hidden = _timerMode !== 'cd';
+    preset.value = String(_timerCountdownSec);
+  }
+  if (toggleBtn) toggleBtn.textContent = _timerRunning ? '❚❚' : '▶';
+  if (topBtn) {
+    topBtn.classList.toggle('active', _timerOpen);
+    topBtn.setAttribute('aria-pressed', _timerOpen ? 'true' : 'false');
+  }
+}
+
+function stopTimerInterval() {
+  if (_timerInterval) {
+    clearInterval(_timerInterval);
+    _timerInterval = null;
+  }
+  _timerRunning = false;
+}
+
+function toggleTimerRun() {
+  if (_timerRunning) {
+    stopTimerInterval();
+    updateTimerUI();
+    return;
+  }
+  const pid = _ctx?.getActivePageId?.() || '__none__';
+  _timerPageId = pid;
+  if (_timerMode === 'cd' && (_timerRemainingByPage.get(pid) ?? _timerCountdownSec) <= 0) {
+    _timerRemainingByPage.set(pid, _timerCountdownSec);
+  }
+  _timerRunning = true;
+  clearInterval(_timerInterval);
+  _timerInterval = setInterval(() => {
+    const activePid = _ctx?.getActivePageId?.() || '__none__';
+    if (_timerMode === 'sw') {
+      const next = (_timerElapsedByPage.get(activePid) || 0) + 1;
+      _timerElapsedByPage.set(activePid, next);
+    } else {
+      const cur = _timerRemainingByPage.has(activePid)
+        ? _timerRemainingByPage.get(activePid)
+        : _timerCountdownSec;
+      const next = Math.max(0, cur - 1);
+      _timerRemainingByPage.set(activePid, next);
+      if (next <= 0) {
+        stopTimerInterval();
+        haptic(40);
+        showToast('Time up!', 'error');
+      }
+    }
+    updateTimerUI();
+  }, 1000);
+  updateTimerUI();
+}
+
+function resetActivePageTimer() {
+  stopTimerInterval();
+  const pid = _ctx?.getActivePageId?.() || '__none__';
+  if (_timerMode === 'sw') _timerElapsedByPage.set(pid, 0);
+  else _timerRemainingByPage.set(pid, _timerCountdownSec);
+  updateTimerUI();
+}
+
+export function setPageTimerOpen(open) {
+  _timerOpen = !!open;
+  if (!_timerOpen) stopTimerInterval();
+  updateTimerUI();
+}
+
+export function togglePageTimer() {
+  if (!isDocScreenActive()) {
+    showToast('Open a document first');
+    return;
+  }
+  haptic(6);
+  setPageTimerOpen(!_timerOpen);
+}
+
+function syncTimerToActivePage() {
+  const pid = _ctx?.getActivePageId?.() || '__none__';
+  if (_timerPageId !== pid) {
+    _timerPageId = pid;
+    // Pause automatically when switching pages so per-page solving speed stays accurate
+    if (_timerRunning) stopTimerInterval();
+  }
+  updateTimerUI();
+}
+
+function bindPageTimer() {
+  document.getElementById('btnPageTimer')?.addEventListener('click', togglePageTimer);
+  document.getElementById('timerCloseBtn')?.addEventListener('click', () => setPageTimerOpen(false));
+  document.getElementById('timerToggleBtn')?.addEventListener('click', () => {
+    haptic(6);
+    toggleTimerRun();
+  });
+  document.getElementById('timerResetBtn')?.addEventListener('click', () => {
+    haptic(6);
+    resetActivePageTimer();
+  });
+  document.getElementById('timerModeBtn')?.addEventListener('click', () => {
+    stopTimerInterval();
+    _timerMode = _timerMode === 'sw' ? 'cd' : 'sw';
+    haptic(6);
+    updateTimerUI();
+  });
+  document.getElementById('timerPresetSel')?.addEventListener('change', (e) => {
+    stopTimerInterval();
+    _timerCountdownSec = Number(e.target.value) || 120;
+    const pid = _ctx?.getActivePageId?.() || '__none__';
+    _timerRemainingByPage.set(pid, _timerCountdownSec);
+    updateTimerUI();
+  });
 }
 
 // ---------- Laser Suite Overlay Cleanup ----------
@@ -100,7 +322,7 @@ export function clearActiveLaserWithToast() {
   showToast('Laser cleared');
 }
 
-// ---------- True Stylus-First Palm Rejection ----------
+// ---------- True Tablet Stylus-First Palm Rejection ----------
 
 export function applyPalmRejection(enabled, { persist = true, notify = false } = {}) {
   _palmRejection = !!enabled;
@@ -110,8 +332,8 @@ export function applyPalmRejection(enabled, { persist = true, notify = false } =
     btn.classList.toggle('active', _palmRejection);
     btn.setAttribute('aria-pressed', _palmRejection ? 'true' : 'false');
     btn.title = _palmRejection
-      ? 'Palm Rejection ON (Stylus draws, Touch pans/zooms)'
-      : 'Palm Rejection (Stylus Only)';
+      ? 'Stylus Lock ON — ignoring finger drawing, 2-finger pinch/zoom allowed'
+      : 'Stylus Lock (Palm Rejection — ignore touch drawing)';
   }
   const instances = _ctx?.getPageInstances?.() || {};
   Object.values(instances).forEach((inst) => {
@@ -125,7 +347,7 @@ export function applyPalmRejection(enabled, { persist = true, notify = false } =
     } catch (_) {}
   }
   if (notify) {
-    showToast(_palmRejection ? 'Palm Rejection ON — Stylus only draws' : 'Palm Rejection OFF');
+    showToast(_palmRejection ? 'Stylus Lock ON — finger drawing blocked' : 'Stylus Lock OFF');
   }
 }
 
@@ -189,6 +411,7 @@ export function setZenMode(enabled) {
     pill.classList.remove('is-faded');
   }
   if (_zenMode) {
+    setDocMoreMenuOpen(false);
     updateZenMiniPill();
     bumpZenMiniPill();
     showToast('Zen Reader ON (Alt+R to exit)');
@@ -236,6 +459,8 @@ function setupScrollPageObserver() {
         if (doc && pid !== _ctx?.getActivePageId?.()) {
           _ctx?.setActivePageId?.(pid, { silentScroll: true });
           updateZenMiniPill();
+          syncTimerToActivePage();
+          if (_splitOpen) loadActivePageNote();
         }
       }
     },
@@ -285,7 +510,7 @@ export function setViewLayout(nextLayout, { persist = true, notify = false } = {
   if (btn) {
     const isFlip = _viewLayout === 'flip';
     btn.classList.toggle('active', isFlip);
-    btn.innerHTML = `${icon(isFlip ? 'swipeView' : 'scrollView', 'ic-sm')}<span class="only-desktop">${isFlip ? 'Flip' : 'Scroll'}</span>`;
+    btn.innerHTML = `${icon(isFlip ? 'swipeView' : 'scrollView', 'ic-sm')}<span>${isFlip ? 'Layout: Flip' : 'Layout: Scroll'}</span>`;
     btn.title = isFlip ? 'Layout: Single-Page Flip (click for Scroll)' : 'Layout: Continuous Scroll (click for Flip)';
   }
   applyFlipViewVisibility(0);
@@ -333,12 +558,14 @@ export function stepDocumentPage(delta) {
     if (vp) vp.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
   updateZenMiniPill();
+  syncTimerToActivePage();
+  if (_splitOpen) loadActivePageNote();
   if (document.getElementById('pageInfoDrawer')?.classList.contains('open')) {
     renderPageInfoDrawer();
   }
 }
 
-// ---------- Kindle-Style Edge-Tap Navigation (Outer 12%) ----------
+// ---------- Mobile & Desktop Edge-Tap Navigation (Outer 15% Left / 15% Right) ----------
 
 function isEdgeNavAllowed() {
   if (!isDocScreenActive()) return false;
@@ -377,7 +604,7 @@ function bindEdgeNavZones() {
       const dt = Date.now() - downTime;
       const dist = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
       downPt = null;
-      if (dt < 250 && dist < 8) {
+      if (dt < 260 && dist < 10) {
         haptic(6);
         stepDocumentPage(delta);
       }
@@ -507,7 +734,7 @@ function bindLaserSuiteBar() {
   });
 }
 
-// ---------- Resizable Split-Screen Workspace (Ctrl + \) ----------
+// ---------- Per-Page Note / Split-Screen Workspace (Ctrl + \) ----------
 
 function applySplitLayoutCSS() {
   const ws = document.getElementById('docWorkspace');
@@ -535,45 +762,39 @@ function applySplitLayoutCSS() {
   }
 }
 
-export function closeSplitWorkspace({ restore = true } = {}) {
+export function closeSplitWorkspace() {
   if (!_splitOpen) return;
   _splitOpen = false;
-  if (restore) restoreVaultMainElement();
   applySplitLayoutCSS();
   setTimeout(() => _ctx?.applyZoom?.(true), 60);
 }
 
-export function openSplitWorkspace(noteId = null) {
+export function openSplitWorkspace() {
   if (!isDocScreenActive()) {
-    openVaultModal(noteId);
+    showToast('Open a document first');
     return;
   }
-  const notePaneBody = document.getElementById('splitNotePaneBody');
-  const mainEl = getVaultMainElement();
-  if (!notePaneBody || !mainEl) return;
-
-  prepareVaultForSplit(noteId);
-  notePaneBody.appendChild(mainEl);
   _splitOpen = true;
-  _mobileSplitTab = 'page';
+  _mobileSplitTab = 'note';
   applySplitLayoutCSS();
+  loadActivePageNote();
   setTimeout(() => _ctx?.applyZoom?.(true), 60);
 }
 
 export function toggleSplitWorkspace() {
   haptic(8);
   if (_splitOpen) {
-    closeSplitWorkspace({ restore: true });
-    showToast('Split view closed');
+    closeSplitWorkspace();
+    showToast('Page Note closed');
   } else {
     openSplitWorkspace();
-    showToast('Split-Screen Workspace (55/45)');
+    showToast('Page Note open (55/45 split)');
   }
 }
 
 function bindSplitWorkspace() {
   document.getElementById('btnSplitWorkspace')?.addEventListener('click', toggleSplitWorkspace);
-  document.getElementById('btnSplitClose')?.addEventListener('click', () => closeSplitWorkspace({ restore: true }));
+  document.getElementById('btnSplitClose')?.addEventListener('click', () => closeSplitWorkspace());
   document.getElementById('btnSplitSwap')?.addEventListener('click', () => {
     _splitSwapped = !_splitSwapped;
     try { localStorage.setItem(LS_SPLIT_SWAP, _splitSwapped ? '1' : '0'); } catch (_) {}
@@ -585,6 +806,7 @@ function bindSplitWorkspace() {
     b.addEventListener('click', () => {
       _mobileSplitTab = b.dataset.mstab === 'note' ? 'note' : 'page';
       applySplitLayoutCSS();
+      if (_mobileSplitTab === 'note') loadActivePageNote();
       haptic(6);
     });
   });
@@ -645,7 +867,7 @@ export function toggleAllClozeTapes() {
   showToast(_tapesRevealed ? 'All Cloze Tapes revealed' : 'All Cloze Tapes hidden');
 }
 
-// ---------- Page Info & Linked Mentions Drawer ----------
+// ---------- Page Info Drawer (No Tags / No Backlinks) ----------
 
 export function renderPageInfoDrawer() {
   const body = document.getElementById('pageInfoBody');
@@ -653,7 +875,7 @@ export function renderPageInfoDrawer() {
   const doc = _ctx?.getCurrentDoc?.();
   const activeId = _ctx?.getActivePageId?.();
   if (!doc) {
-    body.innerHTML = '<div class="piEmpty">Open a document to see page details and backlinks.</div>';
+    body.innerHTML = '<div class="piEmpty">Open a document to see page details.</div>';
     return;
   }
   const idx = Math.max(0, (doc.pages || []).findIndex((p) => p.id === activeId));
@@ -664,49 +886,28 @@ export function renderPageInfoDrawer() {
   }
   const tapes = Array.isArray(pg.curtains) ? pg.curtains.length : 0;
   const srs = pg.srsState || null;
-  const backlinks = getBacklinksForDocPage(doc.name, idx + 1);
   const dueText = srs?.dueDate
     ? (srs.dueDate <= Date.now() ? 'Due now' : `Due ${new Date(srs.dueDate).toLocaleDateString()}`)
     : 'Not scheduled';
+  const noteLen = String(pg.note || '').trim().length;
 
   body.innerHTML = `
     <div class="piSection">
       <div class="piLabel">Active Page</div>
       <div class="piValue">${escapeHtml(doc.name)} · Page ${idx + 1}</div>
       <div class="piMetaRow">
-        <span>Tag: ${escapeHtml(pg.tag || 'None')}</span>
+        <span>${pg.starred ? '★ Starred' : 'Not starred'}</span>
         <span>Cloze Tapes: ${tapes}</span>
         <span>SRS: ${escapeHtml(dueText)}</span>
+        <span>Page Note: ${noteLen > 0 ? `${noteLen} chars` : 'Empty'}</span>
       </div>
     </div>
-    <div class="piSection">
-      <div class="piLabel">Linked Mentions (${backlinks.length})</div>
-      ${
-        backlinks.length === 0
-          ? `<div class="piEmpty">No notes link to <code>[[${escapeHtml(doc.name)} - Page ${idx + 1}]]</code> yet.</div>`
-          : `<div class="piBacklinkList" id="piBacklinkList"></div>`
-      }
-    </div>
     <div class="piActions">
-      <button type="button" class="btn-primary" id="piNewLinkedNoteBtn">${icon('plus', 'ic-sm')}<span>Open Note in Split</span></button>
+      <button type="button" class="btn-primary" id="piOpenPageNoteBtn">${icon('notePage', 'ic-sm')}<span>Open Page Note</span></button>
     </div>
   `;
 
-  const blList = document.getElementById('piBacklinkList');
-  if (blList) {
-    backlinks.forEach((n) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'piBacklinkItem';
-      btn.innerHTML = `${icon('note', 'ic-sm')}<span>${escapeHtml(n.title || 'Untitled')}</span>`;
-      btn.addEventListener('click', () => {
-        closePageInfoDrawer();
-        openSplitWorkspace(n.id);
-      });
-      blList.appendChild(btn);
-    });
-  }
-  document.getElementById('piNewLinkedNoteBtn')?.addEventListener('click', () => {
+  document.getElementById('piOpenPageNoteBtn')?.addEventListener('click', () => {
     closePageInfoDrawer();
     openSplitWorkspace();
   });
@@ -735,7 +936,7 @@ export function togglePageInfoDrawer() {
   }
 }
 
-// ---------- Floating Rough Scratchpad (S in editor only) ----------
+// ---------- Slide-Out Rough Sheet (Eduniti Dark Dotted, Right Side) ----------
 
 function clearScratchpadCanvas() {
   const cv = document.getElementById('scratchpadCanvas');
@@ -755,7 +956,6 @@ function resizeScratchpadCanvas() {
   const h = Math.round(r.height * dpr);
   if (cv.width === w && cv.height === h) return;
 
-  // Preserve existing drawing across resize
   const snapshot = document.createElement('canvas');
   snapshot.width = cv.width;
   snapshot.height = cv.height;
@@ -769,36 +969,51 @@ function resizeScratchpadCanvas() {
   }
 }
 
-export function toggleScratchpad() {
+export function setScratchpadOpen(open) {
   const pad = document.getElementById('roughScratchpad');
   if (!pad) return;
-  _padOpen = !_padOpen;
-  pad.hidden = !_padOpen;
+  _padOpen = !!open;
+  pad.classList.toggle('open', _padOpen);
   pad.setAttribute('aria-hidden', _padOpen ? 'false' : 'true');
-  document.getElementById('btnScratchpad')?.classList.toggle('active', _padOpen);
+  const btn = document.getElementById('btnScratchpad');
+  if (btn) {
+    btn.classList.toggle('active', _padOpen);
+    btn.setAttribute('aria-pressed', _padOpen ? 'true' : 'false');
+  }
   if (_padOpen) {
     requestAnimationFrame(() => resizeScratchpadCanvas());
   }
 }
 
+export function toggleScratchpad() {
+  if (!isDocScreenActive()) {
+    showToast('Open a document first');
+    return;
+  }
+  haptic(6);
+  setScratchpadOpen(!_padOpen);
+}
+
 function bindScratchpad() {
   const pad = document.getElementById('roughScratchpad');
   const cv = document.getElementById('scratchpadCanvas');
-  const handle = document.getElementById('scratchpadDragHandle');
   if (!pad || !cv) return;
 
-  // Color swatches
   const colorsEl = document.getElementById('scratchpadColors');
+  const eraserBtn = document.getElementById('btnPadEraser');
+
   if (colorsEl) {
     colorsEl.innerHTML = '';
     PAD_COLORS.forEach((hex) => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'padSwatch' + (hex === _padColor ? ' active' : '');
+      b.className = 'padSwatch' + (hex === _padColor && !_padEraser ? ' active' : '');
       b.style.background = hex;
       b.title = hex;
       b.addEventListener('click', () => {
         _padColor = hex;
+        _padEraser = false;
+        eraserBtn?.classList.remove('active');
         colorsEl.querySelectorAll('.padSwatch').forEach((s) => s.classList.remove('active'));
         b.classList.add('active');
       });
@@ -806,12 +1021,16 @@ function bindScratchpad() {
     });
   }
 
-  document.getElementById('btnPadClear')?.addEventListener('click', clearScratchpadCanvas);
-  document.getElementById('btnPadClose')?.addEventListener('click', () => {
-    _padOpen = false;
-    pad.hidden = true;
-    document.getElementById('btnScratchpad')?.classList.remove('active');
+  eraserBtn?.addEventListener('click', () => {
+    _padEraser = !_padEraser;
+    eraserBtn.classList.toggle('active', _padEraser);
+    colorsEl?.querySelectorAll('.padSwatch').forEach((s) => {
+      s.classList.toggle('active', !_padEraser && s.title === _padColor);
+    });
   });
+
+  document.getElementById('btnPadClear')?.addEventListener('click', clearScratchpadCanvas);
+  document.getElementById('btnPadClose')?.addEventListener('click', () => setScratchpadOpen(false));
 
   document.getElementById('btnPadPin')?.addEventListener('click', () => {
     const activeId = _ctx?.getActivePageId?.();
@@ -821,16 +1040,15 @@ function bindScratchpad() {
       return;
     }
     if (!_padHasInk) {
-      showToast('Draw something on the scratchpad first');
+      showToast('Write something on the rough sheet first');
       return;
     }
     const dataUrl = cv.toDataURL('image/png');
     inst.pinImageOverlay(dataUrl, 300, Math.round(300 * (cv.height / Math.max(1, cv.width))));
-    showToast('Pinned scratchpad to page', 'success');
+    showToast('Pinned rough work to page', 'success');
     clearScratchpadCanvas();
   });
 
-  // Canvas drawing
   const getPadPt = (e) => {
     const r = cv.getBoundingClientRect();
     return {
@@ -848,48 +1066,28 @@ function bindScratchpad() {
   });
   cv.addEventListener('pointermove', (e) => {
     if (!_padDrawing || !_padLastPt) return;
+    if (_palmRejection && e.pointerType === 'touch') return;
     const pt = getPadPt(e);
     const ctx = cv.getContext('2d');
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    ctx.strokeStyle = _padColor;
+    ctx.save();
+    ctx.globalCompositeOperation = _padEraser ? 'destination-out' : 'source-over';
+    ctx.strokeStyle = _padEraser ? 'rgba(0,0,0,1)' : _padColor;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = _padWidth * dpr * (0.45 + 0.75 * pt.p);
+    ctx.lineWidth = (_padEraser ? 16 : _padWidth) * dpr * (_padEraser ? 1 : 0.45 + 0.75 * pt.p);
     ctx.beginPath();
     ctx.moveTo(_padLastPt.x, _padLastPt.y);
     ctx.lineTo(pt.x, pt.y);
     ctx.stroke();
+    ctx.restore();
     _padLastPt = pt;
-    _padHasInk = true;
+    if (!_padEraser) _padHasInk = true;
     e.preventDefault();
   });
   const endPad = () => { _padDrawing = false; _padLastPt = null; };
   cv.addEventListener('pointerup', endPad);
   cv.addEventListener('pointercancel', endPad);
-
-  // Dragging scratchpad header
-  if (handle) {
-    let dragOff = null;
-    handle.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button')) return;
-      const r = pad.getBoundingClientRect();
-      dragOff = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-      handle.setPointerCapture?.(e.pointerId);
-      e.preventDefault();
-    });
-    handle.addEventListener('pointermove', (e) => {
-      if (!dragOff) return;
-      const left = Math.max(8, Math.min(window.innerWidth - 180, e.clientX - dragOff.dx));
-      const top = Math.max(48, Math.min(window.innerHeight - 120, e.clientY - dragOff.dy));
-      pad.style.left = `${left}px`;
-      pad.style.top = `${top}px`;
-      pad.style.right = 'auto';
-      pad.style.bottom = 'auto';
-    });
-    const stopDrag = () => { dragOff = null; };
-    handle.addEventListener('pointerup', stopDrag);
-    handle.addEventListener('pointercancel', stopDrag);
-  }
 
   if (typeof ResizeObserver === 'function') {
     const ro = new ResizeObserver(() => {
@@ -899,14 +1097,14 @@ function bindScratchpad() {
   }
 }
 
-// ---------- Opt-In Smart Spaced-Repetition Deck (Separate from Cinema Reader) ----------
+// ---------- Opt-In Starred Revision Deck ----------
 
 function buildSrsQueue() {
   const docs = _ctx?.getDocuments?.() || [];
   const items = [];
   for (const d of docs) {
     (d.pages || []).forEach((pg, idx) => {
-      if (pg.tag === 'Mistake' || pg.tag === 'Revise') {
+      if (pg.starred) {
         items.push({ doc: d, pg, pageNum: idx + 1 });
       }
     });
@@ -932,8 +1130,8 @@ async function renderSrsCard() {
 
   if (_srsQueue.length === 0 || _srsIdx >= _srsQueue.length) {
     countEl.textContent = '0 remaining';
-    metaEl.textContent = _srsQueue.length === 0 ? 'Tag pages as Mistake or Revise to populate this deck.' : 'Session complete!';
-    stage.innerHTML = `<div class="srsEmpty">${icon('cards', 'ic-xl')}<h3>${_srsQueue.length === 0 ? 'No cards yet' : 'All caught up'}</h3><p>${_srsQueue.length === 0 ? 'Use the Mistake or Revise tag on any screenshot to build your optional review deck.' : 'Every queued card has been scheduled for future revision.'}</p></div>`;
+    metaEl.textContent = _srsQueue.length === 0 ? 'Star any screenshot to populate this revision deck.' : 'Session complete!';
+    stage.innerHTML = `<div class="srsEmpty">${icon('cards', 'ic-xl')}<h3>${_srsQueue.length === 0 ? 'No starred cards yet' : 'All caught up'}</h3><p>${_srsQueue.length === 0 ? 'Tap the star icon on any page to queue it for spaced repetition.' : 'Every queued card has been scheduled for future revision.'}</p></div>`;
     actionsEl.hidden = true;
     return;
   }
@@ -942,7 +1140,7 @@ async function renderSrsCard() {
   const item = _srsQueue[_srsIdx];
   const { doc, pg, pageNum } = item;
   countEl.textContent = `${_srsIdx + 1} / ${_srsQueue.length}`;
-  metaEl.textContent = `${doc.name || 'Document'} · Page ${pageNum} · ${pg.tag}`;
+  metaEl.textContent = `${doc.name || 'Document'} · Page ${pageNum} · ★ Starred`;
 
   const w = Math.min(1200, pg.width || 1000);
   const h = Math.round(w * ((pg.height || 750) / Math.max(1, pg.width || 1000)));
@@ -977,7 +1175,6 @@ async function renderSrsCard() {
   cv.className = 'srsCanvas';
   wrap.appendChild(cv);
 
-  // Interactive Cloze Tapes inside SRS Deck
   const tapes = Array.isArray(pg.curtains) ? pg.curtains : [];
   tapes.forEach((c) => {
     const tape = document.createElement('button');
@@ -1124,7 +1321,7 @@ function bindMobileToolPopover() {
   }
 }
 
-// ---------- Init & Global Keyboard Bindings ----------
+// ---------- Lifecycle Hooks & Initialization ----------
 
 export function onDocumentChanged() {
   clearAllOverlayLasers();
@@ -1133,6 +1330,8 @@ export function onDocumentChanged() {
   applyFlipViewVisibility(0);
   updateEdgeNavState();
   updateZenMiniPill();
+  syncTimerToActivePage();
+  if (_splitOpen) loadActivePageNote();
   if (document.getElementById('pageInfoDrawer')?.classList.contains('open')) {
     renderPageInfoDrawer();
   }
@@ -1146,15 +1345,14 @@ export function onToolOrModeChanged() {
 export function onScreenChanged(screenId) {
   if (screenId !== 'screenDoc') {
     clearAllOverlayLasers();
+    setDocMoreMenuOpen(false);
     if (_zenMode) setZenMode(false);
-    if (_splitOpen) closeSplitWorkspace({ restore: true });
-    if (_padOpen) {
-      _padOpen = false;
-      const pad = document.getElementById('roughScratchpad');
-      if (pad) pad.hidden = true;
-    }
+    if (_splitOpen) closeSplitWorkspace();
+    if (_padOpen) setScratchpadOpen(false);
+    if (_timerRunning) stopTimerInterval();
     closePageInfoDrawer();
   }
+  updateTimerUI();
   syncLaserSuiteBar();
   updateEdgeNavState();
 }
@@ -1162,7 +1360,6 @@ export function onScreenChanged(screenId) {
 export function initStudySuite(ctx) {
   _ctx = ctx;
 
-  // Hydrate persisted study preferences
   try {
     _palmRejection = localStorage.getItem(LS_PALM) === '1';
     const savedLayout = localStorage.getItem(LS_LAYOUT);
@@ -1170,18 +1367,21 @@ export function initStudySuite(ctx) {
     const savedRatio = Number(localStorage.getItem(LS_SPLIT_RATIO));
     if (savedRatio >= 30 && savedRatio <= 70) _splitRatio = savedRatio;
     _splitSwapped = localStorage.getItem(LS_SPLIT_SWAP) === '1';
+    _dockCollapsed = localStorage.getItem(LS_DOCK_COLLAPSED) === '1';
   } catch (_) {}
 
-  // Render icons
   const setHtml = (id, html) => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = html;
   };
+  setHtml('btnToolsDockToggle', `${icon('tools', 'ic-sm')}<span class="only-desktop">Tools</span>`);
   setHtml('btnPalmReject', icon('stylus', 'ic-sm'));
-  setHtml('btnZenMode', icon('zen', 'ic-sm'));
-  setHtml('btnSplitWorkspace', icon('splitPane', 'ic-sm'));
-  setHtml('btnScratchpad', icon('scratchpad', 'ic-sm'));
-  setHtml('btnPageInfo', icon('info', 'ic-sm'));
+  setHtml('btnPageTimer', icon('timer', 'ic-sm'));
+  setHtml('btnScratchpad', icon('roughSheet', 'ic-sm'));
+  setHtml('btnSplitWorkspace', icon('notePage', 'ic-sm'));
+  setHtml('btnDocMoreMenu', icon('more', 'ic-sm'));
+  setHtml('btnZenMode', `${icon('zen', 'ic-sm')}<span>Zen Reader</span>`);
+  setHtml('btnPageInfo', `${icon('info', 'ic-sm')}<span>Page Info</span>`);
   setHtml('btnRevealAllTapes', icon('eye', 'ic-sm'));
   setHtml('btnSplitSwap', icon('swap', 'ic-sm'));
   setHtml('btnSplitClose', icon('close', 'ic-sm'));
@@ -1191,7 +1391,6 @@ export function initStudySuite(ctx) {
   setHtml('btnSrsDeckHome', `${icon('cards', 'ic-sm')}<span>SRS Deck</span>`);
   setHtml('dockToolsBtn', icon('pen', 'ic-sm'));
 
-  // Populate Laser Presets dynamically
   const swatchRow = document.getElementById('laserSuiteColors');
   if (swatchRow) {
     swatchRow.innerHTML = '';
@@ -1206,7 +1405,7 @@ export function initStudySuite(ctx) {
     });
   }
 
-  // Bind toolbar buttons
+  document.getElementById('btnToolsDockToggle')?.addEventListener('click', toggleToolsDock);
   document.getElementById('btnPalmReject')?.addEventListener('click', togglePalmRejection);
   document.getElementById('btnZenMode')?.addEventListener('click', toggleZenMode);
   document.getElementById('btnViewLayout')?.addEventListener('click', toggleViewLayout);
@@ -1216,7 +1415,6 @@ export function initStudySuite(ctx) {
   document.getElementById('btnRevealAllTapes')?.addEventListener('click', toggleAllClozeTapes);
   document.getElementById('zenExitBtn')?.addEventListener('click', () => setZenMode(false));
 
-  // Mouse/pointer wakes Zen Mini-Pill for 2s
   document.addEventListener('pointermove', () => {
     if (_zenMode) bumpZenMiniPill();
   }, { passive: true });
@@ -1224,7 +1422,8 @@ export function initStudySuite(ctx) {
     if (_zenMode) bumpZenMiniPill();
   }, { passive: true });
 
-  // Bind sub-systems
+  bindDocMoreMenu();
+  bindPageTimer();
   bindEdgeNavZones();
   bindLaserSuiteBar();
   bindSplitWorkspace();
@@ -1232,18 +1431,23 @@ export function initStudySuite(ctx) {
   bindSrsDeck();
   bindMobileToolPopover();
 
+  setToolsDockCollapsed(_dockCollapsed, { persist: false });
   applyPalmRejection(_palmRejection, { persist: false });
   setViewLayout(_viewLayout, { persist: false });
   applySplitLayoutCSS();
+  updateTimerUI();
   syncLaserSuiteBar();
   updateEdgeNavState();
 
-  // Global keyboard shortcuts (preserving existing keys & Cinema Reader S = Star)
   document.addEventListener('keydown', (e) => {
     const tag = e.target?.tagName;
     const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
     if (e.key === 'Escape') {
+      if (_moreOpen) {
+        setDocMoreMenuOpen(false);
+        return;
+      }
       if (document.getElementById('srsDeckModal')?.classList.contains('open')) {
         closeSrsDeck();
         return;
@@ -1252,13 +1456,17 @@ export function initStudySuite(ctx) {
         closePageInfoDrawer();
         return;
       }
+      if (_padOpen) {
+        setScratchpadOpen(false);
+        return;
+      }
       if (_zenMode) {
         setZenMode(false);
         return;
       }
     }
 
-    // Ctrl+\ -> Toggle Split-Screen Workspace
+    // Ctrl+\ -> Toggle Page Note / Split Workspace
     if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
       e.preventDefault();
       toggleSplitWorkspace();
@@ -1272,9 +1480,16 @@ export function initStudySuite(ctx) {
       return;
     }
 
+    // Alt+T -> Toggle Per-Page Question Timer
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      togglePageTimer();
+      return;
+    }
+
     if (inField || isAnyModalBlocking() || _ctx?.isViewerOpen?.()) return;
 
-    // Shift+K -> Clear Persistent Laser on current page
+    // Shift+K -> Clear Persistent Laser
     if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'k') {
       if (isDocScreenActive()) {
         e.preventDefault();
@@ -1283,7 +1498,7 @@ export function initStudySuite(ctx) {
       return;
     }
 
-    // X -> Cloze Tape (Image Occlusion, alias for Solution Curtains M)
+    // X -> Cloze Tape
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'x') {
       if (isDocScreenActive() && _ctx?.getMode?.() === 'edit') {
         e.preventDefault();
@@ -1293,7 +1508,7 @@ export function initStudySuite(ctx) {
       return;
     }
 
-    // S -> Floating Rough Scratchpad in editor ONLY (inside Cinema Reader, S stays Star!)
+    // S -> Slide-Out Rough Sheet in editor ONLY (inside Cinema Reader, S stays Star)
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 's') {
       if (isDocScreenActive() && _ctx?.getMode?.() === 'edit') {
         e.preventDefault();
