@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = 'codebreaker-shell-v4';
+const CACHE_VERSION = 'codebreaker-shell-v5';
 const FONT_CACHE = 'codebreaker-fonts-v1';
 const LIB_CACHE = 'codebreaker-libs-v1';
 
@@ -16,6 +16,7 @@ const APP_SHELL_ASSETS = [
   '/js/icons.js',
   '/js/jee-engine.js',
   '/js/obsidian-tools.js',
+  '/js/study-suite.js',
   '/js/storage.js',
   '/js/ui-modals.js',
   '/js/webp-worker.js',
@@ -242,8 +243,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static CDN libraries (PDF.js, jsPDF): CacheFirst
-  if (url.hostname === 'cdnjs.cloudflare.com') {
+  // Static CDN libraries (PDF.js, jsPDF, KaTeX CSS/JS/fonts): CacheFirst
+  if (url.hostname === 'cdnjs.cloudflare.com' || url.hostname === 'cdn.jsdelivr.net') {
     event.respondWith(cacheFirst(req, LIB_CACHE));
     return;
   }

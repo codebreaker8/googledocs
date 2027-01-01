@@ -171,8 +171,21 @@ function getAllVaultTags() {
 }
 
 function resolveWikilinkTarget(targetName) {
-  const lower = String(targetName || '').trim().toLowerCase();
+  const raw = String(targetName || '').trim();
+  const lower = raw.toLowerCase();
   if (!lower) return null;
+  // Support [[Doc Name - Page N]] or [[Doc Name - pN]]
+  const pageMatch = raw.match(/^(.+?)\s*[-–—]\s*(?:page\s*|p\.?\s*)(\d+)$/i);
+  if (pageMatch) {
+    const docNameLower = pageMatch[1].trim().toLowerCase();
+    const pageNum = Math.max(1, parseInt(pageMatch[2], 10));
+    const docs = _ctx?.getDocuments?.() || [];
+    const doc = docs.find((d) => (d.name || '').trim().toLowerCase() === docNameLower);
+    if (doc) {
+      const idx = Math.min((doc.pages || []).length - 1, pageNum - 1);
+      if (idx >= 0) return { type: 'page', item: doc, pageIdx: idx, pageNum: idx + 1 };
+    }
+  }
   const note = _notes.find((n) => (n.title || '').trim().toLowerCase() === lower);
   if (note) return { type: 'note', item: note };
   const docs = _ctx?.getDocuments?.() || [];
@@ -184,7 +197,23 @@ function resolveWikilinkTarget(targetName) {
   return null;
 }
 
-function getBacklinksForTitle(title) {
+export function getBacklinksForDocPage(docName, pageNum) {
+  const dLower = String(docName || '').trim().toLowerCase();
+  if (!dLower) return [];
+  const pageTarget = `${dLower} - page ${pageNum}`;
+  const results = [];
+  for (const n of _notes) {
+    const links = extractWikilinks(n.content);
+    const hit = links.some((l) => {
+      const ll = l.toLowerCase();
+      return ll === dLower || ll === pageTarget || ll === `${dLower} - p${pageNum}`;
+    });
+    if (hit) results.push(n);
+  }
+  return results;
+}
+
+export function getBacklinksForTitle(title) {
   const lower = String(title || '').trim().toLowerCase();
   if (!lower) return [];
   const results = [];
@@ -198,24 +227,71 @@ function getBacklinksForTitle(title) {
   return results;
 }
 
+export function getVaultMainElement() {
+  return document.querySelector('#obsidianVaultModal .obsVaultMain');
+}
+
+export function restoreVaultMainElement() {
+  const shell = document.querySelector('#obsidianVaultModal .obsVaultShell');
+  const main = document.querySelector('.obsVaultMain');
+  if (shell && main && main.parentElement !== shell) {
+    shell.appendChild(main);
+  }
+}
+
+export function prepareVaultForSplit(noteId = null) {
+  if (noteId) {
+    _activeNoteId = noteId;
+  } else if (!_activeNoteId && _notes.length > 0) {
+    _activeNoteId = _notes[0].id;
+  }
+  renderVaultSidebar();
+  loadActiveNoteIntoEditor();
+  return _activeNoteId;
+}
+
 // ---------- Safe Custom Markdown Renderer (HTML escaped first) ----------
 
+function renderLatex(tex, displayMode = false) {
+  const clean = String(tex || '').trim();
+  if (!clean) return '';
+  if (window.katex && typeof window.katex.renderToString === 'function') {
+    try {
+      return window.katex.renderToString(clean, {
+        displayMode,
+        throwOnError: false,
+        strict: 'ignore',
+      });
+    } catch (_) {}
+  }
+  return displayMode
+    ? `<pre class="obsCodeBlock obsLatexFallback"><code>${escapeHtml(clean)}</code></pre>`
+    : `<code class="obsInlineCode obsLatexFallback">${escapeHtml(clean)}</code>`;
+}
+
 function renderInlineMarkdown(raw) {
-  let s = escapeHtml(raw);
-  // Inline code first (protect content inside backticks)
-  const codeTokens = [];
-  s = s.replace(/`([^`\n]+)`/g, (_, code) => {
-    const idx = codeTokens.length;
-    codeTokens.push(`<code class="obsInlineCode">${code}</code>`);
-    return `\u0000CODE${idx}\u0000`;
+  // Protect inline code & inline LaTeX ($...$) before escaping HTML
+  const tokens = [];
+  let src = String(raw || '');
+  src = src.replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = tokens.length;
+    tokens.push(`<code class="obsInlineCode">${escapeHtml(code)}</code>`);
+    return `\u0000TOK${idx}\u0000`;
   });
-  // Wikilinks [[Target]] or [[Target|Alias]]
+  src = src.replace(/(?<!\\)\$([^$\n]+?)\$/g, (_, tex) => {
+    const idx = tokens.length;
+    tokens.push(renderLatex(tex, false));
+    return `\u0000TOK${idx}\u0000`;
+  });
+
+  let s = escapeHtml(src);
+  // Wikilinks [[Target]] or [[Doc - Page N]] or [[Target|Alias]]
   s = s.replace(/\[\[([^\]\n|]+)(?:\|([^\]\n]+))?\]\]/g, (_, tgt, alias) => {
     const cleanTarget = tgt.trim();
     const label = (alias || tgt).trim();
     const resolved = resolveWikilinkTarget(cleanTarget);
     const cls = resolved ? 'obsWikiLink' : 'obsWikiLink unresolved';
-    const iconHint = resolved?.type === 'doc' ? '📄 ' : resolved?.type === 'folder' ? '📁 ' : '';
+    const iconHint = resolved?.type === 'page' ? '§ ' : resolved?.type === 'doc' ? '📄 ' : resolved?.type === 'folder' ? '📁 ' : '';
     return `<button type="button" class="${cls}" data-wikilink="${cleanTarget}">${iconHint}${label}</button>`;
   });
   // Bold / Italic / Strike
@@ -224,8 +300,8 @@ function renderInlineMarkdown(raw) {
   s = s.replace(/(^|[^\*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
   // Clickable #tags
   s = s.replace(/(^|[\s(])#([a-zA-Z][a-zA-Z0-9_-]{0,32})\b/g, '$1<button type="button" class="obsTagChip" data-tag="$2">#$2</button>');
-  // Restore inline code tokens
-  s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeTokens[Number(idx)] || '');
+  // Restore protected code & LaTeX tokens
+  s = s.replace(/\u0000TOK(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
   return s;
 }
 
@@ -268,10 +344,43 @@ function renderMarkdownToHtml(markdown) {
       continue;
     }
 
-    // Obsidian Callout: > [!TYPE] Title
-    const cm = line.match(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO)\]\s*(.*)$/i);
+    // Fenced LaTeX block: $$ ... $$
+    if (line.trim().startsWith('$$')) {
+      const rest = line.trim().slice(2);
+      if (rest.endsWith('$$') && rest.length > 2) {
+        out.push(`<div class="obsMathBlock">${renderLatex(rest.slice(0, -2), true)}</div>`);
+        i++;
+        continue;
+      }
+      const mathBuf = rest ? [rest] : [];
+      i++;
+      while (i < lines.length && !lines[i].trim().endsWith('$$')) {
+        mathBuf.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) {
+        const last = lines[i].trim().slice(0, -2);
+        if (last) mathBuf.push(last);
+        i++;
+      }
+      out.push(`<div class="obsMathBlock">${renderLatex(mathBuf.join('\n'), true)}</div>`);
+      continue;
+    }
+
+    // Obsidian Callout: > [!TYPE] Title (supports formula, mistake, important, tip, note, warning, caution, info)
+    const cm = line.match(/^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|INFO|FORMULA|MISTAKE)\]\s*(.*)$/i);
     if (cm) {
       const type = cm[1].toUpperCase();
+      const iconMap = {
+        FORMULA: '∑',
+        MISTAKE: '!',
+        IMPORTANT: '★',
+        TIP: '◆',
+        WARNING: '▲',
+        CAUTION: '▲',
+        NOTE: '·',
+        INFO: 'i',
+      };
       const title = cm[2].trim() || type.charAt(0) + type.slice(1).toLowerCase();
       const bodyLines = [];
       i++;
@@ -281,7 +390,7 @@ function renderMarkdownToHtml(markdown) {
       }
       const bodyHtml = bodyLines.map((l) => (l.trim() ? `<p>${renderInlineMarkdown(l)}</p>` : '')).join('');
       out.push(
-        `<div class="obsCallout callout-${type.toLowerCase()}"><div class="obsCalloutTitle">${escapeHtml(title)}</div><div class="obsCalloutBody">${bodyHtml}</div></div>`
+        `<div class="obsCallout callout-${type.toLowerCase()}"><div class="obsCalloutTitle"><span class="obsCalloutGlyph">${iconMap[type] || '·'}</span>${escapeHtml(title)}</div><div class="obsCalloutBody">${bodyHtml}</div></div>`
       );
       continue;
     }
@@ -418,6 +527,8 @@ export function openDailyNote() {
 export function openVaultModal(noteId = null) {
   closeCommandPalette();
   closeGraphModal();
+  _ctx?.onVaultModalOpened?.();
+  restoreVaultMainElement();
   const modal = document.getElementById('obsidianVaultModal');
   if (!modal) return;
 
@@ -592,6 +703,9 @@ function renderActivePreview() {
         _activeNoteId = resolved.item.id;
         renderVaultSidebar();
         loadActiveNoteIntoEditor();
+      } else if (resolved?.type === 'page') {
+        closeVaultModal();
+        _ctx?.openDocPage?.(resolved.item.id, resolved.pageIdx);
       } else if (resolved?.type === 'doc') {
         closeVaultModal();
         _ctx?.openDocument?.(resolved.item.id);
@@ -700,6 +814,9 @@ function renderBacklinksPanel(note) {
           _activeNoteId = res.item.id;
           renderVaultSidebar();
           loadActiveNoteIntoEditor();
+        } else if (res?.type === 'page') {
+          closeVaultModal();
+          _ctx?.openDocPage?.(res.item.id, res.pageIdx);
         } else if (res?.type === 'doc') {
           closeVaultModal();
           _ctx?.openDocument?.(res.item.id);
@@ -728,8 +845,22 @@ function getLinkCandidates(query) {
   for (const d of _ctx?.getDocuments?.() || []) {
     const score = fuzzyScore(d.name, query);
     if (score > 0) candidates.push({ type: 'Doc', label: d.name || 'Untitled', score });
+    const pages = d.pages || [];
+    for (let i = 0; i < Math.min(pages.length, 40); i++) {
+      const label = `${d.name || 'Untitled'} - Page ${i + 1}`;
+      const pScore = fuzzyScore(label, query);
+      if (pScore > 0 && (query.length >= 2 || pages.length <= 6)) {
+        candidates.push({ type: 'Page', label, score: pScore - 4 });
+      }
+    }
   }
-  return candidates.sort((a, b) => b.score - a.score).slice(0, 7);
+  for (const [tag] of getAllVaultTags()) {
+    const tScore = fuzzyScore(`#${tag}`, query);
+    if (tScore > 0 && query.startsWith('#')) {
+      candidates.push({ type: 'Tag', label: `#${tag}`, score: tScore });
+    }
+  }
+  return candidates.sort((a, b) => b.score - a.score).slice(0, 9);
 }
 
 function updateLinkSuggest() {
@@ -903,6 +1034,46 @@ function buildPaletteItems(query) {
   addAction('Commands', 'Revision Pack PDF', 'Export starred or tagged pages to PDF', '', 'pdfPack', () => {
     closeCommandPalette();
     _ctx?.openRevPackPdf?.();
+  });
+  addAction('Commands', 'Toggle Zen Reader Mode', 'Hide bars with auto-fade mini-pill', 'Alt+R', 'zen', () => {
+    closeCommandPalette();
+    _ctx?.toggleZenMode?.();
+  });
+  addAction('Commands', 'Toggle Split-Screen Workspace', 'Active Page (55%) + Vault Note (45%)', 'Ctrl+\\', 'splitPane', () => {
+    closeCommandPalette();
+    _ctx?.toggleSplitWorkspace?.();
+  });
+  addAction('Commands', 'Toggle Flip / Scroll Layout', 'Switch Single-Page Flip vs Continuous Scroll', '', 'scrollView', () => {
+    closeCommandPalette();
+    _ctx?.toggleViewLayout?.();
+  });
+  addAction('Commands', 'Toggle Palm Rejection (Stylus Only)', 'Reject touch strokes, route touch to pan/zoom', '', 'stylus', () => {
+    closeCommandPalette();
+    _ctx?.togglePalmRejection?.();
+  });
+  addAction('Commands', 'Cloze Tape (Image Occlusion)', 'Draw labeled hide/reveal tapes on page', 'X', 'curtain', () => {
+    closeCommandPalette();
+    _ctx?.selectClozeTool?.();
+  });
+  addAction('Commands', 'Reveal / Hide All Cloze Tapes', 'Toggle all tapes on current page', '', 'eye', () => {
+    closeCommandPalette();
+    _ctx?.toggleAllClozeTapes?.();
+  });
+  addAction('Commands', 'Clear Persistent Laser', 'Wipe overlay laser strokes on current page', 'Shift+K', 'laser', () => {
+    closeCommandPalette();
+    _ctx?.clearOverlayLaser?.();
+  });
+  addAction('Commands', 'Floating Rough Scratchpad', 'Glassmorphism rough-work pad over any page', 'S', 'scratchpad', () => {
+    closeCommandPalette();
+    _ctx?.toggleScratchpad?.();
+  });
+  addAction('Commands', 'Start Smart Revision Deck', 'Opt-in Mistake & Revise SRS queue (Again/Good/Easy)', '', 'cards', () => {
+    closeCommandPalette();
+    _ctx?.openSrsDeck?.();
+  });
+  addAction('Commands', 'Page Info & Linked Mentions', 'View notes linking to this page', '', 'info', () => {
+    closeCommandPalette();
+    _ctx?.togglePageInfoDrawer?.();
   });
 
   // Notes

@@ -65,6 +65,24 @@ import {
   THEMES,
 } from './jee-engine.js';
 import { initObsidianTools } from './obsidian-tools.js';
+import {
+  initStudySuite,
+  clearAllOverlayLasers,
+  clearActiveLaserWithToast,
+  onDocumentChanged,
+  onToolOrModeChanged,
+  onScreenChanged,
+  toggleZenMode,
+  toggleSplitWorkspace,
+  closeSplitWorkspace,
+  toggleViewLayout,
+  togglePalmRejection,
+  toggleAllClozeTapes,
+  toggleScratchpad,
+  openSrsDeck,
+  togglePageInfoDrawer,
+  updateZenMiniPill,
+} from './study-suite.js';
 
 if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -170,6 +188,8 @@ const toolState = {
   laserSize: 4,
   laserFade: 700,
   laserMode: 'trail',
+  spotlightShape: 'circle',
+  spotlightSize: 110,
   eraserMode: 'full',
 };
 
@@ -313,6 +333,8 @@ function persistToolState() {
     laserSize: toolState.laserSize,
     laserFade: toolState.laserFade,
     laserMode: toolState.laserMode,
+    spotlightShape: toolState.spotlightShape,
+    spotlightSize: toolState.spotlightSize,
     eraserMode: toolState.eraserMode,
   }).catch(() => {});
 }
@@ -1057,6 +1079,12 @@ const canvasHooks = {
     if (thumb) renderPageThumbnail(pg, thumb);
   },
   onInsertImage: (inst, x, y) => insertImageAt(inst, x, y),
+  onPromptTapeLabel: (currentLabel) => promptModal({
+    title: 'Cloze Tape Label',
+    message: 'Optional cue shown on the tape before revealing:',
+    defaultValue: currentLabel || '',
+    placeholder: 'e.g. Formula / Final Answer',
+  }),
   onSaveElements: (pg, elements, updatedAt) => {
     const doc = getCurrentDoc();
     if (!doc) return;
@@ -1104,6 +1132,7 @@ function setActiveTool(n) {
   $$('.toolBtn[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === n));
   updateCursor();
   updateLaserBar();
+  onToolOrModeChanged();
 }
 
 function returnToDefault() {
@@ -1612,6 +1641,7 @@ function goToViewerIndex(nextIdx, animate = true) {
   const clamped = Math.max(0, Math.min(_rvPages.length - 1, nextIdx));
   if (clamped !== _rvIndex) {
     resetViewerZoom(false);
+    clearAllOverlayLasers();
   }
   _rvIndex = clamped;
   const entry = _rvPages[_rvIndex];
@@ -2021,6 +2051,7 @@ function bindRevisionViewerEvents() {
 
 function updateLaserBar() {
   $('laserOptionsBar').classList.toggle('show', toolState.tool === 'laser' || mode === 'view');
+  onToolOrModeChanged();
 }
 
 function updateHistoryButtons() {
@@ -2156,9 +2187,11 @@ function goScreen(id) {
   $(id).classList.add('active');
   const pasteFab = $('mobilePasteFab');
   if (pasteFab) pasteFab.hidden = id !== 'screenDoc';
+  onScreenChanged(id);
 }
 
 function goHome() {
+  clearAllOverlayLasers();
   currentFolderId = null;
   currentDocId = null;
   renderHome();
@@ -2209,6 +2242,7 @@ function closeDoc() {
   if (_rvOpen) closeRevisionViewer();
   if (mode !== 'edit') exitSinglePage();
   closePageNavSheet();
+  clearAllOverlayLasers();
   destroyMobilePdfViewer();
   Object.values(pageInstances).forEach((inst) => inst.destroy());
   pageInstances = {};
@@ -2592,6 +2626,34 @@ async function openDocument(id) {
   updateZoomLockUI();
   updateHistoryButtons();
   updateSyncUI(getSyncInfo());
+}
+
+async function openDocPage(docId, pageIdx = 0) {
+  const doc = app.documents.find((d) => d.id === docId);
+  if (!doc) return;
+  if (currentDocId !== docId) {
+    await openDocument(docId);
+  } else {
+    goScreen('screenDoc');
+  }
+  const idx = Math.max(0, Math.min((doc.pages || []).length - 1, Number(pageIdx) || 0));
+  const targetPg = doc.pages?.[idx];
+  if (!targetPg) return;
+  clearAllOverlayLasers();
+  activePageId = targetPg.id;
+  updateSidebarActive();
+  onDocumentChanged();
+  requestAnimationFrame(() => {
+    const vp = document.querySelector(`.pageViewport[data-page-id="${targetPg.id}"]`) || document.querySelector(`.gpdfPage[data-page-id="${targetPg.id}"]`);
+    if (vp) {
+      vp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      vp.classList.remove('pagePulseHighlight');
+      void vp.offsetWidth;
+      vp.classList.add('pagePulseHighlight');
+      setTimeout(() => vp.classList.remove('pagePulseHighlight'), 1700);
+    }
+    updateZenMiniPill();
+  });
 }
 
 // ---------- Document Rendering ----------
@@ -3535,6 +3597,7 @@ function renderDocument() {
   updateCursor();
   applyZoom(true);
   updateHistoryButtons();
+  onDocumentChanged();
 }
 
 function renderPageThumbnail(pg, canvas) {
@@ -4478,11 +4541,11 @@ function showSinglePage() {
 
 function nextSinglePage() {
   const total = $$('.pageViewport').length;
-  if (singlePageIdx < total - 1) { singlePageIdx++; showSinglePage(); }
+  if (singlePageIdx < total - 1) { clearAllOverlayLasers(); singlePageIdx++; showSinglePage(); }
 }
 
 function prevSinglePage() {
-  if (singlePageIdx > 0) { singlePageIdx--; showSinglePage(); }
+  if (singlePageIdx > 0) { clearAllOverlayLasers(); singlePageIdx--; showSinglePage(); }
 }
 
 // ---------- Export / Import ----------
@@ -5043,7 +5106,8 @@ function bindUI() {
       $('obsidianPaletteModal')?.classList.contains('open') ||
       $('obsidianVaultModal')?.classList.contains('open') ||
       $('obsidianGraphModal')?.classList.contains('open') ||
-      $('themeStudioModal')?.classList.contains('open')
+      $('themeStudioModal')?.classList.contains('open') ||
+      $('srsDeckModal')?.classList.contains('open')
     ) {
       return;
     }
@@ -5160,8 +5224,9 @@ function bindUI() {
     }
     if (k === 'z') { toggleZoomLock(); return; }
     if (k === 'c') { $('lockBtn').click(); return; }
+    if (k === 'x' || k === 's') return; // Handled by study-suite.js (Cloze Tape / Rough Scratchpad)
     const toolKeys = { v: 'select', g: 'pan', p: 'pen', h: 'highlighter', e: 'eraser', k: 'laser', r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', t: 'text', n: 'sticky' };
-    if (toolKeys[k] && mode === 'edit') setActiveTool(toolKeys[k]);
+    if (toolKeys[k] && mode === 'edit' && !e.shiftKey && !e.altKey) setActiveTool(toolKeys[k]);
   });
 
   document.addEventListener('keyup', (e) => {
@@ -5365,14 +5430,48 @@ function bindUI() {
     getDocuments: () => app.documents,
     getThemes: () => THEMES,
     openDocument,
+    openDocPage,
     openFolder,
     newDocument: () => newDocument(currentFolderId || null),
     newFolder,
     openThemeStudio: openThemeStudioModal,
     openRevPackPdf: openRevPackPdfModal,
+    toggleZenMode,
+    toggleSplitWorkspace,
+    toggleViewLayout,
+    togglePalmRejection,
+    selectClozeTool: () => setActiveTool('curtain'),
+    toggleAllClozeTapes,
+    clearOverlayLaser: clearActiveLaserWithToast,
+    toggleScratchpad,
+    openSrsDeck,
+    togglePageInfoDrawer,
+    onVaultModalOpened: () => closeSplitWorkspace({ restore: true }),
     applyTheme: (id) => {
       app.theme = applyThemeById(id, { persist: true, notify: true });
     },
+  });
+
+  initStudySuite({
+    getCurrentDoc,
+    getDocuments: () => app.documents,
+    getActivePageId: () => activePageId,
+    setActivePageId: (pid, opts = {}) => {
+      activePageId = pid;
+      updateSidebarActive();
+      if (!opts.silentScroll) saveLastReadPage(currentDocId, pid);
+    },
+    getPageInstances: () => pageInstances,
+    getToolState: () => toolState,
+    getMode: () => mode,
+    isViewerOpen: () => _rvOpen,
+    persistToolState,
+    selectTool: setActiveTool,
+    applyZoom,
+    nextSinglePage,
+    prevSinglePage,
+    openDocPage,
+    pushPageMeta,
   });
 
   // Start Firebase Google Auth & instant Realtime Database sync

@@ -708,7 +708,7 @@ function closeRevPackPdfModal() {
   }
 }
 
-async function renderPageToDataUrl(pg) {
+async function renderPageToDataUrl(pg, { includeTapes = false } = {}) {
   const w = Math.min(1400, pg.width || 1200);
   const h = Math.round(w * ((pg.height || 800) / Math.max(1, pg.width || 1200)));
   const cv = document.createElement('canvas');
@@ -742,6 +742,30 @@ async function renderPageToDataUrl(pg) {
     for (const el of pg.elements) drawElement(ctx, el);
     ctx.restore();
   }
+  // Optional flattened opaque Cloze Tapes (never includes laser overlays or unpinned scratchpad)
+  const tapes = includeTapes ? (Array.isArray(pg.curtains) ? pg.curtains : []) : [];
+  if (tapes.length > 0) {
+    ctx.save();
+    for (const c of tapes) {
+      const rx = c.x * w;
+      const ry = c.y * h;
+      const rw = c.w * w;
+      const rh = c.h * h;
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(rx, ry, rw, rh);
+      if (c.label) {
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '600 18px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(c.label).slice(0, 32), rx + rw / 2, ry + rh / 2);
+      }
+    }
+    ctx.restore();
+  }
   return { dataUrl: cv.toDataURL('image/jpeg', 0.86), w, h };
 }
 
@@ -756,6 +780,7 @@ async function generateRevisionPackPDF() {
     return;
   }
   const layout = document.getElementById('revPdfLayout')?.value || '2up';
+  const includeTapes = !!document.getElementById('revPdfIncludeTapes')?.checked;
   const btn = document.getElementById('revPdfExportBtn');
   if (btn) {
     btn.disabled = true;
@@ -775,7 +800,7 @@ async function generateRevisionPackPDF() {
       const slotIdx = layout === '2up' ? i % 2 : 0;
       if (i > 0 && slotIdx === 0) pdf.addPage();
       const topY = layout === '2up' ? margin + slotIdx * (slotH + margin + 5) : margin;
-      const rendered = await renderPageToDataUrl(pg);
+      const rendered = await renderPageToDataUrl(pg, { includeTapes });
       const aspect = rendered.w / Math.max(1, rendered.h);
       let drawW = usableW;
       let drawH = drawW / aspect;
@@ -1006,7 +1031,7 @@ export async function initJeeEngine(ctx) {
     }
     if ((e.key === 'm' || e.key === 'M') && _ctx?.getCurrentDoc?.()) {
       _ctx.selectTool?.('curtain');
-      showToast('Solution Curtain tool active — drag over answer');
+      showToast('Cloze Tape active — drag over answer, dbl-click to label');
     }
   });
 

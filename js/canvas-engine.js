@@ -221,7 +221,14 @@ function drawCatmullRomStroke(ctx, pts, baseWidth, color, useVelocityThin = true
     const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
     const dt = p2.t && p1.t ? Math.max(4, p2.t - p1.t) : 16;
     const velocity = dist / dt; // px/ms
-    const factor = p2.p ? 0.55 + p2.p * 0.75 : Math.max(0.62, Math.min(1.14, 1.12 - velocity * 0.24));
+    // True stylus pressure curve: baseWidth * (0.4 + 0.8 * pressure), plus subtle calligraphy tilt factor
+    let factor;
+    if (p2.p) {
+      const tiltBoost = p2.tl ? Math.min(0.32, p2.tl * 0.008) : 0;
+      factor = 0.4 + 0.8 * p2.p + tiltBoost;
+    } else {
+      factor = Math.max(0.62, Math.min(1.14, 1.12 - velocity * 0.24));
+    }
     const targetW = Math.max(0.8, baseWidth * factor);
     const segW = prevW * 0.65 + targetW * 0.35;
     prevW = segW;
@@ -468,9 +475,23 @@ export class PageInstance {
     this.DPR = this.layout.DPR;
     this._activePointers = new Map();
     this._penActive = false;
+    this._palmRejection = false;
     this._drawLocked = false;
+    this.gestureState = 'IDLE'; // IDLE | DRAWING | PANNING | PINCH_ZOOM | EDGE_NAV_CANDIDATE
     this._revealedCurtains = new Set();
     this._curtainPreview = null;
+    this._curtainResize = null;
+    this._curtainMove = null;
+    // Backward-compatible schema normalization (unify curtains & occlusionTapes)
+    const unifiedTapes = Array.isArray(pg.occlusionTapes) && pg.occlusionTapes.length > 0
+      ? pg.occlusionTapes
+      : Array.isArray(pg.curtains)
+      ? pg.curtains
+      : [];
+    this.pg.curtains = unifiedTapes;
+    this.pg.occlusionTapes = unifiedTapes;
+    if (!Array.isArray(this.pg.backlinks)) this.pg.backlinks = [];
+    if (this.pg.srsState === undefined) this.pg.srsState = null;
 
     // Offscreen cache canvas for ultra-fast GPU blitting while drawing/moving
     this._cacheCanvas = document.createElement('canvas');
@@ -505,8 +526,13 @@ export class PageInstance {
     this.undoStack = [];
     this.redoStack = [];
     this.editOverlay = null;
+
+    // Dual-layer ephemeral overlay state (NEVER saved to elements or PDF)
     this.laserPoints = null;
+    this.persistentLaserStrokes = [];
     this.laserPointerPos = null;
+    this.spotlightPos = null;
+    this.brushCursorPos = null;
     this._laserRAF = null;
     this._pointerRAF = null;
     this._currentTool = null;
@@ -614,7 +640,7 @@ export class PageInstance {
     const pe = this.pageElement;
     const pw = pe.x2 - pe.x1;
     const ph = pe.y2 - pe.y1;
-    const isEditMode = this.hooks.getMode() !== 'view';
+    const isEditMode = this.hooks.getMode() !== 'view' && !document.body.classList.contains('zen-reader');
     const isCurtainTool = this.hooks.getToolState().tool === 'curtain';
 
     for (let i = 0; i < curtains.length; i++) {
@@ -627,47 +653,59 @@ export class PageInstance {
 
       ctx.save();
       if (revealed && !isCurtainTool) {
-        ctx.strokeStyle = 'rgba(59, 130, 246, 0.55)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.42)';
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([5, 4]);
         ctx.strokeRect(rx, ry, rw, rh);
       } else {
-        ctx.fillStyle = isCurtainTool ? 'rgba(15, 23, 42, 0.80)' : 'rgba(9, 13, 22, 0.96)';
+        // Edit mode: semi-translucent with handles; Zen/View mode: solid opaque
+        ctx.fillStyle = isCurtainTool && isEditMode ? 'rgba(15, 23, 42, 0.68)' : 'rgba(11, 15, 24, 0.985)';
         ctx.fillRect(rx, ry, rw, rh);
-        ctx.strokeStyle = 'rgba(59, 130, 246, 0.72)';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(rx + 0.75, ry + 0.75, rw - 1.5, rh - 1.5);
-        // Diagonal subtle hatch
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(rx, ry, rw, rh);
-        ctx.clip();
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-        ctx.lineWidth = 1;
-        for (let hx = rx - rh; hx < rx + rw; hx += 16) {
-          ctx.beginPath();
-          ctx.moveTo(hx, ry);
-          ctx.lineTo(hx + rh, ry + rh);
-          ctx.stroke();
-        }
-        ctx.restore();
-        if (rw > 70 && rh > 24) {
+        ctx.strokeStyle = isCurtainTool && isEditMode ? 'rgba(96, 165, 250, 0.85)' : 'rgba(148, 163, 184, 0.34)';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(rx + 0.7, ry + 0.7, rw - 1.4, rh - 1.4);
+
+        const labelText = c.label
+          ? c.label
+          : isCurtainTool && isEditMode
+          ? 'Cloze Tape · Dbl-click label'
+          : 'Tap to reveal';
+        if (rw > 56 && rh > 20) {
           ctx.fillStyle = '#e2e8f0';
           ctx.font = "600 12px 'Plus Jakarta Sans', sans-serif";
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(isCurtainTool && isEditMode ? 'Curtain · Click × to remove' : 'Tap to Reveal Solution', rx + rw * 0.5, ry + rh * 0.5);
+          ctx.fillText(labelText, rx + rw * 0.5, ry + rh * 0.5);
         }
-        if (isCurtainTool && isEditMode && rw > 28 && rh > 24) {
-          ctx.fillStyle = '#f43f5e';
-          ctx.beginPath();
-          ctx.arc(rx + rw - 11, ry + 11, 9, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#fff';
-          ctx.font = "700 11px 'Plus Jakarta Sans', sans-serif";
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('×', rx + rw - 11, ry + 11.5);
+
+        // Resize corner handles & delete button in Cloze Edit Mode
+        if (isCurtainTool && isEditMode) {
+          const corners = [
+            [rx, ry],
+            [rx + rw, ry],
+            [rx, ry + rh],
+            [rx + rw, ry + rh],
+          ];
+          for (const [hx, hy] of corners) {
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = '#3b82f6';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+          if (rw > 28 && rh > 24) {
+            ctx.fillStyle = '#f43f5e';
+            ctx.beginPath();
+            ctx.arc(rx + rw - 11, ry + 11, 9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.font = "700 11px 'Plus Jakarta Sans', sans-serif";
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('×', rx + rw - 11, ry + 11.5);
+          }
         }
       }
       ctx.restore();
@@ -676,7 +714,7 @@ export class PageInstance {
     if (this._curtainPreview) {
       const p = this._curtainPreview;
       ctx.save();
-      ctx.fillStyle = 'rgba(59, 130, 246, 0.24)';
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.20)';
       ctx.strokeStyle = '#3b82f6';
       ctx.lineWidth = 2;
       ctx.setLineDash([5, 4]);
@@ -851,8 +889,26 @@ export class PageInstance {
     c.addEventListener('pointermove', (e) => {
       const ts = this.hooks.getToolState();
       const mode = this.hooks.getMode();
+      const p = this.getPt(e);
+
+      // Update active brush cursor ring preview on overlayCanvas (non-destructive)
+      if (!this.mode && (ts.tool === 'pen' || ts.tool === 'highlighter' || ts.tool === 'eraser') && mode !== 'view') {
+        this.brushCursorPos = p;
+        this.renderLaser();
+      } else if (this.brushCursorPos) {
+        this.brushCursorPos = null;
+        this.renderLaser();
+      }
+
+      // Spotlight Focus Beam follows pointer/stylus live on overlayCanvas
+      if (ts.laserMode === 'spotlight' && (ts.tool === 'laser' || mode === 'view')) {
+        this.spotlightPos = p;
+        this.renderLaser();
+        return;
+      }
+
       if (ts.laserMode === 'pointer' && (mode === 'view' || (ts.tool === 'laser' && mode === 'edit'))) {
-        if (!this.mode) this._updateLaserPointer(this.getPt(e));
+        if (!this.mode) this._updateLaserPointer(p);
         return;
       }
       this.onMove(e);
@@ -860,12 +916,42 @@ export class PageInstance {
     c.addEventListener('pointerup', (e) => this.onUp(e));
     c.addEventListener('pointercancel', (e) => this.onUp(e));
     c.addEventListener('pointerleave', (e) => {
+      if (this.brushCursorPos || this.spotlightPos) {
+        this.brushCursorPos = null;
+        this.spotlightPos = null;
+        this.renderLaser();
+      }
       if (this.mode) this.onUp(e);
     });
     c.addEventListener('dblclick', (e) => {
       const ts = this.hooks.getToolState();
-      if (ts.tool !== 'select' || this.hooks.getMode() === 'view') return;
       const p = this.getPt(e);
+      // Double-click Cloze Tape in curtain edit mode to set/edit label
+      if (ts.tool === 'curtain' && this.hooks.getMode() !== 'view') {
+        const pe = this.pageElement;
+        const pw = Math.max(1, pe.x2 - pe.x1);
+        const ph = Math.max(1, pe.y2 - pe.y1);
+        const list = Array.isArray(this.pg.curtains) ? this.pg.curtains : [];
+        for (let i = list.length - 1; i >= 0; i--) {
+          const cur = list[i];
+          const rx = pe.x1 + cur.x * pw;
+          const ry = pe.y1 + cur.y * ph;
+          if (p.x >= rx && p.x <= rx + cur.w * pw && p.y >= ry && p.y <= ry + cur.h * ph) {
+            if (typeof this.hooks.onPromptTapeLabel === 'function') {
+              this.hooks.onPromptTapeLabel(cur.label || '').then((lbl) => {
+                if (lbl !== null) {
+                  cur.label = String(lbl).trim().slice(0, 40);
+                  this.syncOcclusionAlias();
+                  this.saveMeta();
+                  this.scheduleRender();
+                }
+              });
+            }
+            return;
+          }
+        }
+      }
+      if (ts.tool !== 'select' || this.hooks.getMode() === 'view') return;
       for (let i = this.elements.length - 1; i >= 0; i--) {
         if (hitTest(this.elements[i], p.x, p.y)) {
           const el = this.elements[i];
@@ -913,32 +999,133 @@ export class PageInstance {
     ];
   }
 
+  syncOcclusionAlias() {
+    const arr = Array.isArray(this.pg.curtains) ? this.pg.curtains : [];
+    this.pg.curtains = arr;
+    this.pg.occlusionTapes = arr;
+  }
+
+  setPalmRejection(enabled) {
+    this._palmRejection = !!enabled;
+    this.canvas.style.touchAction = this._palmRejection ? 'pan-x pan-y pinch-zoom' : (this._drawLocked ? 'none' : '');
+  }
+
+  clearOverlayLaser() {
+    this.laserPoints = null;
+    this.persistentLaserStrokes = [];
+    this.spotlightPos = null;
+    this.laserPointerPos = null;
+    if (this._laserRAF) {
+      cancelAnimationFrame(this._laserRAF);
+      this._laserRAF = null;
+    }
+    this.renderLaser();
+  }
+
+  revealAllCurtains() {
+    const list = Array.isArray(this.pg.curtains) ? this.pg.curtains : [];
+    list.forEach((c) => this._revealedCurtains.add(c.id));
+    this.scheduleRender();
+  }
+
+  hideAllCurtains() {
+    this._revealedCurtains.clear();
+    this.scheduleRender();
+  }
+
   renderLaser() {
     const ctx = this.laserCtx;
     const { DPR, CW, CH } = this.layout;
     const ts = this.hooks.getToolState();
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, CW, CH);
-    if (!this.laserPoints || this.laserPoints.length < 2) return;
 
     const color = hexToRgb(ts.laserColor);
-    const size = ts.laserSize;
-    const fadeMs = ts.laserFade;
-    const now = performance.now();
+    const size = ts.laserSize || 4;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    for (let i = 1; i < this.laserPoints.length; i++) {
-      const p1 = this.laserPoints[i - 1];
-      const p2 = this.laserPoints[i];
-      const a = Math.max(0, 1 - (now - p2.t) / fadeMs);
-      if (a <= 0) continue;
+    // 1. Spotlight Focus Beam mode (dark veil + destination-out feathered cutout)
+    if (ts.laserMode === 'spotlight' && this.spotlightPos && (ts.tool === 'laser' || this.hooks.getMode() === 'view')) {
+      const { x, y } = this.spotlightPos;
+      const shape = ts.spotlightShape || 'circle';
+      const radius = Math.max(48, Math.min(280, ts.spotlightSize || 110));
+      ctx.save();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.52)';
+      ctx.fillRect(0, 0, CW, CH);
+      ctx.globalCompositeOperation = 'destination-out';
+      if (shape === 'rect') {
+        const w = radius * 2.5;
+        const h = radius * 1.15;
+        ctx.fillStyle = 'rgba(0,0,0,1)';
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(x - w / 2, y - h / 2, w, h, 14) : ctx.rect(x - w / 2, y - h / 2, w, h);
+        ctx.fill();
+      } else {
+        const g = ctx.createRadialGradient(x, y, radius * 0.58, x, y, radius);
+        g.addColorStop(0, 'rgba(0,0,0,1)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 2. Persistent Page Laser strokes (Teach & Wipe Mode)
+    if (this.persistentLaserStrokes && this.persistentLaserStrokes.length > 0) {
+      for (let s = 0; s < this.persistentLaserStrokes.length; s++) {
+        const st = this.persistentLaserStrokes[s];
+        if (!st || st.points.length < 2) continue;
+        const sc = hexToRgb(st.color || ts.laserColor);
+        ctx.beginPath();
+        ctx.moveTo(st.points[0].x, st.points[0].y);
+        for (let i = 1; i < st.points.length; i++) {
+          ctx.lineTo(st.points[i].x, st.points[i].y);
+        }
+        ctx.strokeStyle = `rgba(${sc.r},${sc.g},${sc.b},0.35)`;
+        ctx.lineWidth = (st.size || size) * 2.2;
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(${sc.r},${sc.g},${sc.b},0.94)`;
+        ctx.lineWidth = st.size || size;
+        ctx.stroke();
+      }
+    }
+
+    // 3. Fading Trail Laser beam
+    if (this.laserPoints && this.laserPoints.length >= 2) {
+      const fadeMs = ts.laserFade || 700;
+      const now = performance.now();
+      for (let i = 1; i < this.laserPoints.length; i++) {
+        const p1 = this.laserPoints[i - 1];
+        const p2 = this.laserPoints[i];
+        const a = Math.max(0, 1 - (now - p2.t) / fadeMs);
+        if (a <= 0) continue;
+        ctx.beginPath();
+        ctx.moveTo(p1.x, p1.y);
+        ctx.lineTo(p2.x, p2.y);
+        ctx.strokeStyle = `rgba(${color.r},${color.g},${color.b},${a * 0.35})`;
+        ctx.lineWidth = size * 2.2;
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(${color.r},${color.g},${color.b},${a})`;
+        ctx.lineWidth = size;
+        ctx.stroke();
+      }
+    }
+
+    // 4. Active Brush Cursor ring preview (non-destructive overlay)
+    if (this.brushCursorPos && !this.mode && this.hooks.getMode() !== 'view') {
+      const bp = this.brushCursorPos;
+      const r = ts.tool === 'eraser' ? 14 : ts.tool === 'highlighter' ? Math.max(6, ts.strokeWidth * 2.2) : Math.max(2.5, ts.strokeWidth * 0.65);
+      ctx.save();
       ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = `rgba(${color.r},${color.g},${color.b},${a})`;
-      ctx.lineWidth = size;
+      ctx.arc(bp.x, bp.y, r, 0, Math.PI * 2);
+      ctx.strokeStyle = ts.tool === 'eraser' ? 'rgba(244, 63, 94, 0.85)' : (ts.color || '#3b82f6');
+      ctx.lineWidth = 1.4;
+      ctx.globalAlpha = 0.72;
       ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -950,17 +1137,14 @@ export class PageInstance {
         return;
       }
       const now = performance.now();
-      const fadeMs = this.hooks.getToolState().laserFade;
+      const fadeMs = this.hooks.getToolState().laserFade || 700;
       this.laserPoints = this.laserPoints.filter((p) => now - p.t < fadeMs);
       this.renderLaser();
       if (this.laserPoints.length > 0) {
         this._laserRAF = requestAnimationFrame(tick);
       } else {
         this.laserPoints = null;
-        const ctx = this.laserCtx;
-        const { DPR, CW, CH } = this.layout;
-        ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-        ctx.clearRect(0, 0, CW, CH);
+        this.renderLaser();
         this._laserRAF = null;
       }
     };
@@ -1068,19 +1252,23 @@ export class PageInstance {
     const ts = this.hooks.getToolState();
     const tool = ts.tool;
 
-    // Unified Pointer State Machine: track active contacts for Palm Rejection & 2-finger gesture yield
+    // Unified Input & Gesture Arbitrator
     this._activePointers.set(e.pointerId, e.pointerType || 'mouse');
     if (e.pointerType === 'pen') {
       this._penActive = true;
     } else if (e.pointerType === 'touch') {
-      // Palm Rejection: ignore touch contacts while stylus pen is actively down
+      // True Stylus-First Palm Rejection: when ON, route ALL touch strictly to pan/pinch-zoom
+      if (this._palmRejection) {
+        this.gestureState = 'PANNING';
+        return;
+      }
       if (this._penActive) return;
-      // 2-finger pinch/pan gesture yield: cancel active stroke cleanly without leaving a dot
       let touchCount = 0;
       for (const type of this._activePointers.values()) {
         if (type === 'touch') touchCount++;
       }
       if (touchCount >= 2 && !this._drawLocked) {
+        this.gestureState = 'PINCH_ZOOM';
         if (this.mode === 'draw-pen' || this.mode === 'draw-shape' || this.mode === 'curtain-draw') {
           this.drawState = null;
           this._curtainPreview = null;
@@ -1091,10 +1279,12 @@ export class PageInstance {
       }
     }
 
-    // On mobile in pan (Read/Scroll) mode, allow native smooth 1-finger scrolling unless Draw-Locked
+    // Allow native smooth 1-finger scrolling in pan mode on touch unless Draw-Locked
     if (tool === 'pan' && mode !== 'view' && e.pointerType === 'touch' && !this._drawLocked) {
+      this.gestureState = 'PANNING';
       return;
     }
+    this.gestureState = (tool === 'pen' || tool === 'highlighter' || tool === 'eraser' || tool === 'rect' || tool === 'ellipse' || tool === 'line' || tool === 'arrow' || tool === 'curtain') ? 'DRAWING' : 'IDLE';
 
     e.preventDefault();
     try {
@@ -1146,17 +1336,37 @@ export class PageInstance {
       const pe = this.pageElement;
       const pw = Math.max(1, pe.x2 - pe.x1);
       const ph = Math.max(1, pe.y2 - pe.y1);
-      // Check delete button (×) on existing curtains
+      // Check delete (×) and corner resize handles on existing Cloze Tapes
       for (let i = curtains.length - 1; i >= 0; i--) {
         const c = curtains[i];
         const rx = pe.x1 + c.x * pw;
         const ry = pe.y1 + c.y * ph;
         const rw = c.w * pw;
+        const rh = c.h * ph;
         if (Math.hypot(p.x - (rx + rw - 11), p.y - (ry + 11)) <= 14) {
           this.pg.curtains.splice(i, 1);
+          this.syncOcclusionAlias();
           this._revealedCurtains.delete(c.id);
           this.saveMeta();
           this.scheduleRender();
+          return;
+        }
+        const cornerMap = [
+          ['nw', rx, ry],
+          ['ne', rx + rw, ry],
+          ['sw', rx, ry + rh],
+          ['se', rx + rw, ry + rh],
+        ];
+        for (const [cname, hx, hy] of cornerMap) {
+          if (Math.hypot(p.x - hx, p.y - hy) <= 13) {
+            this.mode = 'curtain-resize';
+            this._curtainResize = { idx: i, corner: cname, orig: { x: rx, y: ry, x2: rx + rw, y2: ry + rh } };
+            return;
+          }
+        }
+        if (p.x >= rx && p.x <= rx + rw && p.y >= ry && p.y <= ry + rh) {
+          this.mode = 'curtain-move';
+          this._curtainMove = { idx: i, sx: p.x, sy: p.y, ox: rx, oy: ry, rw, rh };
           return;
         }
       }
@@ -1270,6 +1480,22 @@ export class PageInstance {
 
     if (tool === 'laser') {
       if (ts.laserMode === 'pointer') return;
+      if (ts.laserMode === 'spotlight') {
+        this.spotlightPos = p;
+        this.renderLaser();
+        return;
+      }
+      if (ts.laserMode === 'persistent') {
+        this.mode = 'laser-persistent';
+        this._activePersistentStroke = {
+          color: ts.laserColor,
+          size: ts.laserSize || 4,
+          points: [{ x: p.x, y: p.y }],
+        };
+        this.persistentLaserStrokes.push(this._activePersistentStroke);
+        this.renderLaser();
+        return;
+      }
       this.mode = 'laser';
       this.laserPoints = [{ x: p.x, y: p.y, t: performance.now() }];
       this.startLaserAnim();
@@ -1279,9 +1505,16 @@ export class PageInstance {
     if (tool === 'pen' || tool === 'highlighter') {
       this.mode = 'draw-pen';
       const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0;
+      const tiltMag = e.pointerType === 'pen' ? Math.hypot(e.tiltX || 0, e.tiltY || 0) : 0;
       this.drawState = {
         type: tool,
-        points: [{ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, t: Math.round(performance.now()), ...(pressure ? { p: Number(pressure.toFixed(2)) } : {}) }],
+        points: [{
+          x: Math.round(p.x * 10) / 10,
+          y: Math.round(p.y * 10) / 10,
+          t: Math.round(performance.now()),
+          ...(pressure ? { p: Number(pressure.toFixed(2)) } : {}),
+          ...(tiltMag > 2 ? { tl: Math.round(tiltMag) } : {}),
+        }],
         color: ts.color,
         width: tool === 'highlighter' ? ts.strokeWidth * 5 : ts.strokeWidth,
         opacity: tool === 'highlighter' ? 0.38 : 1,
@@ -1379,6 +1612,12 @@ export class PageInstance {
       return;
     }
 
+    if (this.mode === 'laser-persistent' && this._activePersistentStroke) {
+      this._activePersistentStroke.points.push({ x: p.x, y: p.y });
+      this.renderLaser();
+      return;
+    }
+
     if (this.mode === 'curtain-draw' && this._curtainPreview) {
       this._curtainPreview.x2 = p.x;
       this._curtainPreview.y2 = p.y;
@@ -1386,18 +1625,54 @@ export class PageInstance {
       return;
     }
 
+    if (this.mode === 'curtain-resize' && this._curtainResize) {
+      const { idx, corner, orig } = this._curtainResize;
+      const cur = this.pg.curtains[idx];
+      if (!cur) return;
+      const pe = this.pageElement;
+      const pw = Math.max(1, pe.x2 - pe.x1);
+      const ph = Math.max(1, pe.y2 - pe.y1);
+      let x1 = orig.x, y1 = orig.y, x2 = orig.x2, y2 = orig.y2;
+      if (corner.includes('w')) x1 = Math.max(pe.x1, Math.min(orig.x2 - 20, p.x));
+      if (corner.includes('e')) x2 = Math.min(pe.x2, Math.max(orig.x + 20, p.x));
+      if (corner.includes('n')) y1 = Math.max(pe.y1, Math.min(orig.y2 - 16, p.y));
+      if (corner.includes('s')) y2 = Math.min(pe.y2, Math.max(orig.y + 16, p.y));
+      cur.x = Number(((x1 - pe.x1) / pw).toFixed(4));
+      cur.y = Number(((y1 - pe.y1) / ph).toFixed(4));
+      cur.w = Number(((x2 - x1) / pw).toFixed(4));
+      cur.h = Number(((y2 - y1) / ph).toFixed(4));
+      this.scheduleRender();
+      return;
+    }
+
+    if (this.mode === 'curtain-move' && this._curtainMove) {
+      const { idx, sx, sy, ox, oy, rw, rh } = this._curtainMove;
+      const cur = this.pg.curtains[idx];
+      if (!cur) return;
+      const pe = this.pageElement;
+      const pw = Math.max(1, pe.x2 - pe.x1);
+      const ph = Math.max(1, pe.y2 - pe.y1);
+      const nx = Math.max(pe.x1, Math.min(pe.x2 - rw, ox + (p.x - sx)));
+      const ny = Math.max(pe.y1, Math.min(pe.y2 - rh, oy + (p.y - sy)));
+      cur.x = Number(((nx - pe.x1) / pw).toFixed(4));
+      cur.y = Number(((ny - pe.y1) / ph).toFixed(4));
+      this.scheduleRender();
+      return;
+    }
+
     if (this.mode === 'draw-pen') {
-      if (this._penActive && e.pointerType === 'touch') return;
+      if ((this._penActive || this._palmRejection) && e.pointerType === 'touch') return;
       const pts = this.drawState.points;
       const last = pts[pts.length - 1];
-      // Smart point decimation keeps Catmull-Rom curves silky & sync payloads tiny
       if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 1.4) {
         const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0;
+        const tiltMag = e.pointerType === 'pen' ? Math.hypot(e.tiltX || 0, e.tiltY || 0) : 0;
         pts.push({
           x: Math.round(p.x * 10) / 10,
           y: Math.round(p.y * 10) / 10,
           t: Math.round(performance.now()),
           ...(pressure ? { p: Number(pressure.toFixed(2)) } : {}),
+          ...(tiltMag > 2 ? { tl: Math.round(tiltMag) } : {}),
         });
         this.scheduleRender();
       }
@@ -1527,11 +1802,31 @@ export class PageInstance {
       this.canvas.releasePointerCapture(e.pointerId);
     } catch (_) {}
 
-    if (m === 'pan' || m === 'laser') return;
+    if (m === 'pan' || m === 'laser') {
+      this.gestureState = 'IDLE';
+      return;
+    }
+
+    if (m === 'laser-persistent') {
+      this._activePersistentStroke = null;
+      this.gestureState = 'IDLE';
+      return;
+    }
+
+    if (m === 'curtain-resize' || m === 'curtain-move') {
+      this._curtainResize = null;
+      this._curtainMove = null;
+      this.gestureState = 'IDLE';
+      this.syncOcclusionAlias();
+      this.saveMeta();
+      this.scheduleRender();
+      return;
+    }
 
     if (m === 'curtain-draw' && this._curtainPreview) {
       const cp = this._curtainPreview;
       this._curtainPreview = null;
+      this.gestureState = 'IDLE';
       const pe = this.pageElement;
       const pw = Math.max(1, pe.x2 - pe.x1);
       const ph = Math.max(1, pe.y2 - pe.y1);
@@ -1547,13 +1842,16 @@ export class PageInstance {
           y: Number(((y1 - pe.y1) / ph).toFixed(4)),
           w: Number(((x2 - x1) / pw).toFixed(4)),
           h: Number(((y2 - y1) / ph).toFixed(4)),
+          label: '',
         });
+        this.syncOcclusionAlias();
         this.saveMeta();
-        if (this.hooks.onToast) this.hooks.onToast('Solution Curtain added', 'success');
+        if (this.hooks.onToast) this.hooks.onToast('Cloze Tape added', 'success');
       }
       this.scheduleRender();
       return;
     }
+    this.gestureState = 'IDLE';
 
     if (m === 'draw-pen' || m === 'draw-shape') {
       if (this.drawState) {
@@ -1780,6 +2078,30 @@ export class PageInstance {
     this.scheduleRender();
     this.saveElements();
     this.updateThumbnail();
+  }
+
+  pinImageOverlay(dataUrl, width = 320, height = 220) {
+    if (!dataUrl || !this.pageElement) return;
+    const pe = this.pageElement;
+    const pw = Math.max(120, pe.x2 - pe.x1);
+    const w = Math.min(width, pw * 0.55);
+    const h = Math.round(w * (height / Math.max(1, width)));
+    const x1 = pe.x2 - w - 18;
+    const y1 = pe.y1 + 18;
+    const el = {
+      type: 'image',
+      src: dataUrl,
+      x1,
+      y1,
+      x2: x1 + w,
+      y2: y1 + h,
+    };
+    this.elements.push(el);
+    this.hydrateElementImages();
+    this.pushUndo();
+    this.invalidateCache();
+    this.scheduleRender();
+    this.saveElements();
   }
 
   saveElements() {

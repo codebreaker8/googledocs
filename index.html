@@ -20,6 +20,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous"/>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
   <link rel="stylesheet" href="./css/styles.css"/>
 </head>
 <body>
@@ -54,6 +56,7 @@
         <div id="homeStatsMeta" class="dashMeta">Loading workspace…</div>
       </div>
       <div class="dashActions">
+        <button id="btnSrsDeckHome" type="button" title="Opt-in Smart Revision Deck (Mistake & Revise pages)"></button>
         <button id="btnRevPackHome" type="button" title="Export Mistakes / Starred Revision PDF Pack"></button>
         <button id="btnExportBackup" type="button"></button>
         <button id="btnImportBackup" type="button"></button>
@@ -142,6 +145,12 @@
       <div class="topSep only-desktop"></div>
       <button id="btnUploadDoc" type="button" title="Upload PDF or images"></button>
       <button id="btnBlankTemplateDoc" class="only-desktop" type="button" title="Insert procedural blank page"></button>
+      <button id="btnPalmReject" class="btn-ghost btn-icon" type="button" title="Palm Rejection (Stylus Only)" aria-label="Palm Rejection" aria-pressed="false"></button>
+      <button id="btnViewLayout" class="btn-ghost only-desktop" type="button" title="Toggle Flip / Scroll Layout"></button>
+      <button id="btnSplitWorkspace" class="btn-ghost btn-icon only-desktop" type="button" title="Split-Screen Workspace (Ctrl+\)" aria-label="Split-Screen Workspace" aria-pressed="false"></button>
+      <button id="btnScratchpad" class="btn-ghost btn-icon only-desktop" type="button" title="Floating Rough Scratchpad (S)" aria-label="Floating Rough Scratchpad"></button>
+      <button id="btnPageInfo" class="btn-ghost btn-icon only-desktop" type="button" title="Page Info & Linked Mentions" aria-label="Page Info"></button>
+      <button id="btnZenMode" class="btn-ghost btn-icon" type="button" title="Zen Reader Mode (Alt+R)" aria-label="Zen Reader Mode" aria-pressed="false"></button>
       <button id="btnRevPackDoc" type="button" title="Revision Pack PDF Export (Mistakes / Starred / Tags)"></button>
       <button id="btnExportPdf" type="button" title="Export PDF"></button>
       <button id="toolbarToggle" class="btn-icon only-desktop" type="button" title="Toggle Toolbar"></button>
@@ -184,7 +193,8 @@
       <button class="toolBtn textGlyph" data-tool="text" title="Text (T)" type="button">T</button>
       <button class="toolBtn" data-tool="sticky" title="Sticky Note (N)" type="button"></button>
       <button class="toolBtn" data-tool="image" title="Insert Image" type="button"></button>
-      <button class="toolBtn" data-tool="curtain" title="Solution Curtain Mask (M)" type="button"></button>
+      <button class="toolBtn" data-tool="curtain" title="Cloze Tape / Solution Curtain (X / M)" type="button"></button>
+      <button class="toolBtn" id="btnRevealAllTapes" title="Reveal / Hide All Cloze Tapes" type="button"></button>
       <button class="toolBtn" id="drawLockBtn" title="Draw-Lock & Palm Rejection (touch-action: none)" type="button"></button>
     </div>
     <div class="toolSep"></div>
@@ -223,12 +233,104 @@
 
   <button id="sidebarToggle" class="sidebarToggle" type="button" title="Toggle Pages Sidebar"></button>
   <aside id="pageSidebar" class="pageSidebar"></aside>
-  <div id="docScroll" class="docScroll"></div>
+
+  <div id="mobileSplitTabs" class="mobileSplitTabs only-mobile" hidden>
+    <button type="button" data-mstab="page" class="active">Page</button>
+    <button type="button" data-mstab="note">Note</button>
+  </div>
+
+  <div id="docWorkspace" class="docWorkspace" data-mobile-tab="page">
+    <div id="docScrollWrap" class="docScrollWrap">
+      <div id="docScroll" class="docScroll"></div>
+      <div id="edgeNavLeft" class="edgeNavZone edgeNavLeft" aria-label="Previous page" role="button">
+        <span class="edgeChevron" aria-hidden="true">‹</span>
+      </div>
+      <div id="edgeNavRight" class="edgeNavZone edgeNavRight" aria-label="Next page" role="button">
+        <span class="edgeChevron" aria-hidden="true">›</span>
+      </div>
+    </div>
+    <div id="splitDivider" class="splitDivider" role="separator" aria-orientation="vertical" aria-label="Resize split pane" hidden></div>
+    <section id="splitNotePane" class="splitNotePane" aria-label="Linked Vault Note" hidden>
+      <div class="splitNoteTopBar">
+        <span class="splitNoteTitle">Split Note</span>
+        <div class="splitNoteTopBtns">
+          <button id="btnSplitSwap" class="btn-ghost btn-icon" type="button" title="Swap Sides" aria-label="Swap Sides"></button>
+          <button id="btnSplitClose" class="btn-ghost btn-icon" type="button" title="Close Split View" aria-label="Close Split View"></button>
+        </div>
+      </div>
+      <div id="splitNotePaneBody" class="splitNotePaneBody"></div>
+    </section>
+  </div>
+
+  <!-- Zen Reader Auto-Fade Mini-Pill -->
+  <div id="zenMiniPill" class="zenMiniPill" hidden>
+    <span id="zenPillPage">Page 1 / 1</span>
+    <span class="zenSep">·</span>
+    <span id="zenPillZoom">100%</span>
+    <button id="zenExitBtn" type="button">Exit</button>
+  </div>
+
+  <!-- 3-Mode Contextual Laser Sub-Toolbar -->
+  <div id="laserSuiteBar" class="laserSuiteBar" aria-label="Laser modes">
+    <div class="laserModeSeg" role="tablist">
+      <button type="button" data-lmode="trail" class="active">Trail</button>
+      <button type="button" data-lmode="persistent">Persistent</button>
+      <button type="button" data-lmode="spotlight">Spotlight</button>
+      <button type="button" data-lmode="pointer">Dot</button>
+    </div>
+    <div id="laserSuiteColors" class="laserSwatchRow"></div>
+    <label id="laserFadeWrap" class="laserRangeWrap">
+      <span>Fade</span>
+      <input type="range" id="laserSuiteFade" min="300" max="2000" step="100" value="700"/>
+      <span id="laserSuiteFadeVal" class="mono">700ms</span>
+    </label>
+    <div id="laserSpotWrap" class="laserSpotWrap" hidden>
+      <button type="button" data-spotshape="circle" class="active">Circle</button>
+      <button type="button" data-spotshape="rect">Rect</button>
+      <input type="range" id="laserSpotSize" min="60" max="240" step="10" value="110" title="Spotlight size"/>
+    </div>
+    <button type="button" id="btnClearLaser" class="laserClearBtn" title="Clear Persistent Laser (Shift+K)">Clear</button>
+  </div>
+
+  <!-- Page Info & Linked Mentions Drawer -->
+  <aside id="pageInfoDrawer" class="pageInfoDrawer" aria-hidden="true" aria-label="Page info and backlinks">
+    <header class="piHeader">
+      <strong>Page Info &amp; Links</strong>
+      <button id="btnPageInfoClose" class="btn-ghost btn-icon" type="button" aria-label="Close page info"></button>
+    </header>
+    <div id="pageInfoBody" class="piBody"></div>
+  </aside>
+
+  <!-- Mobile Tool Popover (Expandable from Bottom Dock) -->
+  <div id="mobileToolPopover" class="mobileToolPopover only-mobile" hidden aria-label="Quick tools">
+    <div class="mtpGrid">
+      <button type="button" data-mtool="select">Select</button>
+      <button type="button" data-mtool="pan">Pan</button>
+      <button type="button" data-mtool="pen">Pen</button>
+      <button type="button" data-mtool="highlighter">Highlight</button>
+      <button type="button" data-mtool="eraser">Eraser</button>
+      <button type="button" data-mtool="laser">Laser</button>
+      <button type="button" data-mtool="curtain">Cloze</button>
+      <button type="button" data-mtool="scratchpad">Pad</button>
+      <button type="button" data-mtool="palm">Stylus</button>
+      <button type="button" data-mtool="split">Split</button>
+      <button type="button" data-mtool="zen">Zen</button>
+    </div>
+    <div class="mtpRow">
+      <button type="button" class="mtpSwatch" data-mlcolor="#ef4444" style="background:#ef4444" aria-label="Red"></button>
+      <button type="button" class="mtpSwatch" data-mlcolor="#3b82f6" style="background:#3b82f6" aria-label="Blue"></button>
+      <button type="button" class="mtpSwatch" data-mlcolor="#10b981" style="background:#10b981" aria-label="Green"></button>
+      <button type="button" class="mtpSwatch" data-mlcolor="#f59e0b" style="background:#f59e0b" aria-label="Amber"></button>
+      <input type="range" id="mobileStrokeWidth" min="1" max="12" value="3" aria-label="Stroke width"/>
+    </div>
+  </div>
+
   <nav id="gpdfDock" class="gpdfDock only-mobile" aria-label="Reader controls">
     <button id="dockLayoutBtn" class="gpdfDockBtn" type="button" aria-label="Switch between scroll and swipe mode"></button>
     <span class="gpdfDockSep" aria-hidden="true"></span>
     <button id="gpdfPageChip" class="gpdfDockBtn gpdfDockPage" type="button" aria-label="Open page navigator">1 / 1</button>
     <span class="gpdfDockSep" aria-hidden="true"></span>
+    <button id="dockToolsBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Quick tools" title="Quick tools"></button>
     <button id="dockCompactBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Toggle compact edge-to-edge feed" title="Compact mode"></button>
     <button id="dockFullscreenBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Open fullscreen revision viewer" title="Fullscreen viewer"></button>
     <button id="dockFitBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Switch between Smart Fit and Full Canvas" title="Fit / Full"></button>
@@ -439,6 +541,11 @@
         <div><span>Command Palette</span><kbd>Ctrl K</kbd></div>
         <div><span>Notes Vault</span><kbd>Ctrl Shift O</kbd></div>
         <div><span>Knowledge Graph</span><kbd>Ctrl Shift G</kbd></div>
+        <div><span>Zen Reader Mode</span><kbd>Alt R</kbd></div>
+        <div><span>Split Workspace</span><kbd>Ctrl \</kbd></div>
+        <div><span>Cloze Tape</span><kbd>X / M</kbd></div>
+        <div><span>Clear Laser</span><kbd>Shift K</kbd></div>
+        <div><span>Rough Scratchpad</span><kbd>S (Editor)</kbd></div>
       </div>
     </div>
   </div>
@@ -579,6 +686,10 @@
         <option value="1up">1-up Crisp Full Page</option>
       </select>
     </div>
+    <label class="revPdfCheckRow">
+      <input type="checkbox" id="revPdfIncludeTapes"/>
+      <span>Include Cloze Tapes (flattened opaque masks)</span>
+    </label>
     <div id="revPdfMatchCount" class="dashMeta" style="margin-bottom:10px">Calculating matching pages…</div>
     <div class="modalActions">
       <button id="revPdfCancel" type="button">Cancel</button>
@@ -729,6 +840,43 @@
         <span><i class="lg-tag"></i>Tag</span>
         <span class="obsGraphHint">Drag nodes · Scroll to zoom · Click to open</span>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- FLOATING ROUGH SCRATCHPAD (S in Editor) -->
+<div id="roughScratchpad" class="roughScratchpad" hidden aria-hidden="true" role="region" aria-label="Rough scratchpad">
+  <div id="scratchpadDragHandle" class="scratchpadHeader">
+    <strong>Scratchpad</strong>
+    <div id="scratchpadColors" class="padSwatchRow"></div>
+    <div class="scratchpadBtns">
+      <button type="button" id="btnPadClear" class="obsMiniBtn">Clear</button>
+      <button type="button" id="btnPadPin" class="obsMiniBtn primary">Pin to Page</button>
+      <button type="button" id="btnPadClose" class="btn-ghost btn-icon" aria-label="Close scratchpad"></button>
+    </div>
+  </div>
+  <canvas id="scratchpadCanvas"></canvas>
+</div>
+
+<!-- OPT-IN SMART SPACED-REPETITION DECK -->
+<div id="srsDeckModal" class="modalBackdrop" aria-hidden="true">
+  <div class="modalCard srsDeckCard" role="dialog" aria-modal="true" aria-labelledby="srsDeckTitle">
+    <div class="modalHeader">
+      <div>
+        <h2 id="srsDeckTitle">Smart Revision Deck</h2>
+        <div id="srsCardMeta" class="dashMeta">Optional Mistake &amp; Revise queue</div>
+      </div>
+      <div class="srsHeaderRight">
+        <span id="srsQueueCount" class="mono srsCountBadge">0 / 0</span>
+        <button id="srsDeckClose" class="btn-ghost btn-icon" type="button" aria-label="Close deck"></button>
+      </div>
+    </div>
+    <div id="srsCardStage" class="srsCardStage"></div>
+    <div id="srsRateActions" class="srsRateActions">
+      <button type="button" id="srsAgainBtn" class="srsBtn again">Again <span>1d</span></button>
+      <button type="button" id="srsGoodBtn" class="srsBtn good">Good <span>3d</span></button>
+      <button type="button" id="srsEasyBtn" class="srsBtn easy">Easy <span>7d</span></button>
+      <button type="button" id="srsOpenDocBtn" class="srsBtn ghost">Open Page</button>
     </div>
   </div>
 </div>

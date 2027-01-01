@@ -4467,5 +4467,844 @@ body,
   .obsGraphHint { display: none; }
 }
 
+/* =====================================================================
+   STUDY SUITE: Edge-Tap, Zen Mode, Flip/Scroll, 3-Mode Laser,
+   Split-Screen (55/45), Page Info, Scratchpad, SRS Deck, KaTeX & Callouts
+   ===================================================================== */
 
+/* Hide legacy duplicate laser bar when unified #laserSuiteBar is present */
+#laserOptionsBar,
+#laserOptionsBar.show {
+  display: none !important;
+}
 
+/* Doc Workspace wrapper */
+.docWorkspace {
+  --split-ratio: 55%;
+  position: relative;
+  width: 100%;
+}
+.docScrollWrap {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Resizable Split-Screen Workspace (Default: Page 55% left / Note 45% right) */
+.docWorkspace.is-split {
+  display: flex;
+  flex-direction: row;
+  height: calc(100vh - var(--topbar-h) - var(--toolbar-h));
+  height: calc(100dvh - var(--topbar-h) - var(--toolbar-h));
+  overflow: hidden;
+}
+body.toolbar-hidden .docWorkspace.is-split {
+  height: calc(100dvh - var(--topbar-h));
+}
+body.zen-reader .docWorkspace.is-split {
+  height: 100dvh;
+}
+.docWorkspace.is-split .docScrollWrap {
+  flex: 0 0 var(--split-ratio);
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+.docWorkspace.is-split .docScroll {
+  min-height: 100%;
+}
+.docWorkspace.is-split.is-swapped {
+  flex-direction: row-reverse;
+}
+.splitDivider {
+  flex: 0 0 8px;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  cursor: col-resize;
+  position: relative;
+  z-index: 30;
+  touch-action: none;
+  transition: background 0.15s ease;
+}
+.splitDivider::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 2px;
+  height: 36px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+.splitDivider:hover,
+.splitDivider.is-dragging {
+  background: var(--accent-soft);
+}
+.splitDivider:hover::after,
+.splitDivider.is-dragging::after {
+  background: var(--accent);
+}
+.splitNotePane {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  overflow: hidden;
+}
+.splitNotePane[hidden] { display: none; }
+.splitNoteTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-elevated);
+  flex-shrink: 0;
+}
+.splitNoteTitle {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.splitNoteTopBtns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.splitNotePaneBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.splitNotePaneBody .obsVaultMain {
+  display: flex !important;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+}
+.splitNotePaneBody .obsEditorBody.mode-split {
+  grid-template-columns: 1fr;
+}
+.splitNotePaneBody .obsEditorBody.mode-split .obsPreviewPane {
+  border-top: 1px solid var(--border);
+  border-left: none;
+}
+
+/* Mobile Split Segmented Bar (< 768px) */
+.mobileSplitTabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.mobileSplitTabs[hidden] { display: none; }
+.mobileSplitTabs button {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+}
+.mobileSplitTabs button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Kindle-Style Outer 12% Edge-Tap Navigation */
+.edgeNavZone {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--toolbar-h));
+  bottom: 0;
+  width: 12%;
+  max-width: 130px;
+  min-width: 44px;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  user-select: none;
+}
+.edgeNavLeft { left: 0; }
+.edgeNavRight { right: 0; }
+.edgeNavZone.is-enabled {
+  pointer-events: auto;
+  cursor: pointer;
+}
+body.toolbar-hidden .edgeNavZone,
+body.zen-reader .edgeNavZone {
+  top: 0;
+}
+.edgeChevron {
+  width: 34px;
+  height: 54px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  font-weight: 300;
+  line-height: 1;
+  color: var(--text);
+  background: var(--glass-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .edgeNavZone.is-enabled:hover {
+    opacity: 1;
+  }
+  .edgeNavZone.is-enabled:hover .edgeChevron {
+    opacity: 0.85;
+  }
+  .edgeNavLeft.is-enabled:hover .edgeChevron { transform: translateX(-2px); }
+  .edgeNavRight.is-enabled:hover .edgeChevron { transform: translateX(2px); }
+}
+
+/* Single-Page Flip View Layout */
+.docScroll.layout-flip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(100dvh - var(--topbar-h) - var(--toolbar-h));
+  padding: 18px 18px 96px;
+}
+body.zen-reader .docScroll.layout-flip {
+  min-height: 100dvh;
+  padding: 16px;
+}
+.pageViewport.flip-enter-right {
+  animation: cbFlipRight 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pageViewport.flip-enter-left {
+  animation: cbFlipLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes cbFlipRight {
+  from { opacity: 0.4; transform: translateX(24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes cbFlipLeft {
+  from { opacity: 0.4; transform: translateX(-24px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Brief Pulse Highlight when jumping from [[Doc - Page N]] */
+.pagePulseHighlight {
+  animation: cbPagePulse 1.6s ease-out;
+}
+@keyframes cbPagePulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 85%, transparent); }
+  35% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 50%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* Zen Reader Mode (Alt + R) + Auto-Fade Mini-Pill */
+body.zen-reader #topBar,
+body.zen-reader #toolbarBar,
+body.zen-reader #pageSidebar,
+body.zen-reader #sidebarToggle,
+body.zen-reader #gpdfDock,
+body.zen-reader .mobilePasteFab {
+  transform: translateY(-110%);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.24s ease, opacity 0.24s ease;
+}
+body.zen-reader #pageSidebar,
+body.zen-reader #sidebarToggle {
+  transform: translateX(-110%);
+}
+body.zen-reader #gpdfDock {
+  transform: translate(-50%, 140%);
+}
+body.zen-reader .docScroll {
+  padding-top: 20px;
+}
+.zenMiniPill {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 320;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 14px;
+  border-radius: 999px;
+  background: var(--glass-bg);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-md);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+  transition: opacity 0.35s ease, transform 0.25s ease;
+}
+.zenMiniPill[hidden] { display: none; }
+.zenMiniPill.is-faded {
+  opacity: 0.14;
+}
+.zenMiniPill:hover {
+  opacity: 1 !important;
+}
+.zenSep { color: var(--text-dim); }
+#zenExitBtn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid transparent;
+}
+#zenExitBtn:hover {
+  border-color: var(--accent);
+}
+
+/* 3-Mode Contextual Laser Floating Sub-Toolbar */
+.laserSuiteBar {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translate(-50%, 24px);
+  z-index: 260;
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--glass-bg);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.laserSuiteBar.open {
+  display: flex;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, 0);
+}
+.laserModeSeg,
+.laserSpotWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.laserSpotWrap[hidden] { display: none; }
+.laserModeSeg button,
+.laserSpotWrap button {
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+}
+.laserModeSeg button.active,
+.laserSpotWrap button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.laserSwatchRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.laserSwatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.laserSwatch.active {
+  border-color: var(--text);
+  transform: scale(1.14);
+}
+.laserRangeWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.laserRangeWrap[hidden] { display: none; }
+.laserRangeWrap input[type="range"],
+.laserSpotWrap input[type="range"] {
+  width: 72px;
+  accent-color: var(--accent);
+}
+.laserClearBtn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.laserClearBtn:hover {
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
+}
+
+/* Top bar active study tool buttons */
+#btnPalmReject.active,
+#btnZenMode.active,
+#btnSplitWorkspace.active,
+#btnViewLayout.active,
+#btnScratchpad.active,
+#btnPageInfo.active,
+#btnRevealAllTapes.active {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+#btnViewLayout {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+
+/* Page Info & Linked Mentions Drawer */
+.pageInfoDrawer {
+  position: fixed;
+  top: var(--topbar-h);
+  right: 0;
+  bottom: 0;
+  width: 310px;
+  max-width: 90vw;
+  z-index: 280;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(102%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pageInfoDrawer.open {
+  transform: translateX(0);
+}
+.piHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.piBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.piSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.piLabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.piValue {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.piMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.piMetaRow span {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+.piEmpty {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+.piBacklinkList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.piBacklinkItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+.piBacklinkItem:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.piActions {
+  margin-top: auto;
+}
+.piActions button {
+  width: 100%;
+  justify-content: center;
+}
+
+/* Floating Rough Scratchpad (Glassmorphism, Draggable & Resizable) */
+.roughScratchpad {
+  position: fixed;
+  right: 24px;
+  bottom: 84px;
+  width: 360px;
+  height: 280px;
+  min-width: 240px;
+  min-height: 180px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 80px);
+  resize: both;
+  overflow: hidden;
+  z-index: 340;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-lg);
+}
+.roughScratchpad[hidden] { display: none; }
+.scratchpadHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  cursor: move;
+  user-select: none;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+.scratchpadHeader strong {
+  font-size: 12px;
+  color: var(--text);
+  margin-right: auto;
+}
+.padSwatchRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.padSwatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  padding: 0;
+  cursor: pointer;
+}
+.padSwatch.active {
+  border-color: var(--accent);
+  transform: scale(1.2);
+}
+.scratchpadBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.obsMiniBtn.primary {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+#scratchpadCanvas {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: crosshair;
+}
+
+/* Opt-In Smart Spaced-Repetition Deck */
+.srsDeckCard {
+  width: min(880px, 95vw);
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.srsHeaderRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.srsCountBadge {
+  font-size: 11.5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.srsCardStage {
+  flex: 1;
+  min-height: 300px;
+  max-height: 62dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 12px;
+}
+.srsMediaWrap {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+}
+.srsCanvas {
+  max-width: 100%;
+  max-height: 58dvh;
+  height: auto;
+  width: auto;
+  border-radius: 8px;
+  display: block;
+}
+.srsClozeTape {
+  position: absolute;
+  border-radius: 6px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.srsClozeTape.revealed {
+  opacity: 0.08;
+}
+.srsEmpty {
+  text-align: center;
+  max-width: 340px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.srsEmpty h3 { color: var(--text); margin: 0; }
+.srsEmpty p { margin: 0; font-size: 13px; line-height: 1.5; }
+.srsRateActions {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.srsRateActions[hidden] { display: none; }
+.srsBtn {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+}
+.srsBtn span {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  opacity: 0.78;
+}
+.srsBtn.again { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
+.srsBtn.good { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+.srsBtn.easy { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, transparent); }
+
+/* Revision Pack PDF Cloze Tape checkbox */
+.revPdfCheckRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin: 4px 0 12px;
+  cursor: pointer;
+}
+.revPdfCheckRow input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+}
+
+/* Mobile Expandable Bottom Dock Tool Popover */
+.mobileToolPopover {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  z-index: 260;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--glass-bg);
+  border: 1px solid var(--border-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mobileToolPopover[hidden] { display: none; }
+.mtpGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.mtpGrid button {
+  padding: 8px 6px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.mtpGrid button:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mtpRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mtpSwatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  padding: 0;
+  flex-shrink: 0;
+}
+.mtpRow input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+/* KaTeX Math & Extended Obsidian Callouts inside Vault Preview */
+.obsMathBlock {
+  margin: 12px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  text-align: center;
+}
+.obsMathFallback {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.obsCallout.obsCallout-formula { border-left-color: var(--accent); }
+.obsCallout.obsCallout-mistake { border-left-color: var(--danger); }
+.obsCallout.obsCallout-important { border-left-color: var(--warning); }
+.obsCallout.obsCallout-tip { border-left-color: var(--success); }
+
+/* Mobile Split-Screen (< 768px) */
+@media (max-width: 768px) {
+  .docWorkspace.is-split {
+    display: block;
+    height: calc(100dvh - var(--topbar-h) - 42px);
+  }
+  .docWorkspace.is-split .docScrollWrap,
+  .docWorkspace.is-split .splitNotePane {
+    width: 100%;
+    height: 100%;
+    border-left: none;
+  }
+  .docWorkspace.is-split .splitDivider { display: none !important; }
+  .docWorkspace.is-split[data-mobile-tab="page"] .splitNotePane { display: none; }
+  .docWorkspace.is-split[data-mobile-tab="note"] .docScrollWrap { display: none; }
+  .laserSuiteBar {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    padding: 7px 10px;
+  }
+  .srsRateActions {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .edgeNavZone {
+    width: 12%;
+  }
+}
