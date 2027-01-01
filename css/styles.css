@@ -3688,4 +3688,784 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+/* ==========================================================================
+   OBSIDIAN STUDIO TOOLS: COMMAND PALETTE, MARKDOWN VAULT & KNOWLEDGE GRAPH
+   ========================================================================== */
+
+.obsBackdrop {
+  z-index: 1200;
+  padding: 16px;
+}
+
+/* --- Command Palette (Ctrl+K) --- */
+.obsPaletteCard {
+  width: min(600px, 100%);
+  max-height: min(520px, 82dvh);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: obsPop 140ms var(--ease);
+}
+@keyframes obsPop {
+  from { opacity: 0; transform: translateY(-8px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.obsPaletteSearchRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.obsPaletteIcon {
+  color: var(--text-dim);
+  display: inline-flex;
+  align-items: center;
+}
+.obsPaletteInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-family: inherit;
+  outline: none;
+}
+.obsPaletteInput::placeholder {
+  color: var(--text-dim);
+}
+.obsKbdHint {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.obsPaletteList {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+}
+.obsPaletteGroup {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  padding: 8px 10px 4px;
+}
+.obsPaletteRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms var(--ease);
+}
+.obsPaletteRow.active,
+.obsPaletteRow:hover {
+  background: var(--accent-soft);
+}
+.obsPaletteRowIc {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-secondary);
+}
+.obsPaletteRow.active .obsPaletteRowIc {
+  color: var(--accent);
+}
+.obsPaletteRowText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.obsPaletteRowTitle {
+  font-size: 13.5px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obsPaletteRowSub {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obsPaletteEmpty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.obsPaletteFoot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-dim);
+  font-size: 11px;
+}
+.obsPaletteFoot kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  margin-right: 3px;
+}
+
+/* --- Markdown Notes Vault --- */
+.obsVaultShell {
+  width: min(1180px, 100%);
+  height: min(86dvh, 820px);
+  display: grid;
+  grid-template-columns: 270px minmax(0, 1fr);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: obsPop 150ms var(--ease);
+}
+.obsVaultSidebar {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-subtle);
+  border-right: 1px solid var(--border);
+  min-height: 0;
+}
+.obsVaultSideTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.obsVaultBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.obsVaultSideBtns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.obsVaultSearchWrap {
+  padding: 8px 10px 6px;
+}
+.obsNoteSearch {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+}
+.obsNoteSearch:focus {
+  border-color: var(--accent);
+}
+.obsTagBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 10px 8px;
+}
+.obsTagBar:empty {
+  display: none;
+}
+.obsFilterTag {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  padding: 2px 7px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.obsFilterTag.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.obsNoteList {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.obsNoteItem {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease);
+}
+.obsNoteItem:hover {
+  background: var(--surface-hover);
+}
+.obsNoteItem.active {
+  background: var(--accent-soft);
+  border-color: rgba(96, 165, 250, 0.28);
+}
+.obsNoteItemTitle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obsPinDot {
+  color: var(--accent);
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.obsPinDot .ic {
+  width: 12px;
+  height: 12px;
+}
+.obsNoteItemMeta {
+  font-size: 11px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.obsSideEmpty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.obsVaultSideFoot {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+}
+.obsMiniBtn {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.obsMiniBtn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.obsVaultMain {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+.obsNoteHeader {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.obsNoteTitle {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  outline: none;
+  padding: 4px 2px;
+}
+.obsNoteActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.obsModeSeg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  padding: 2px;
+  gap: 2px;
+}
+.obsModeBtn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.obsModeBtn.active {
+  background: var(--surface-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.obsTplSelect {
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  border-radius: 7px;
+  font-size: 11.5px;
+  padding: 5px 6px;
+  outline: none;
+  cursor: pointer;
+}
+.obsFormatBar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  overflow-x: auto;
+}
+.obsFormatBar button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.obsFormatBar button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.obsEditorBody {
+  flex: 1;
+  display: grid;
+  min-height: 0;
+  overflow: hidden;
+}
+.obsEditorBody.mode-split {
+  grid-template-columns: 1fr 1fr;
+}
+.obsEditorBody.mode-edit {
+  grid-template-columns: 1fr;
+}
+.obsEditorBody.mode-edit .obsPreviewPane {
+  display: none;
+}
+.obsEditorBody.mode-preview {
+  grid-template-columns: 1fr;
+}
+.obsEditorBody.mode-preview .obsWritePane {
+  display: none;
+}
+
+.obsWritePane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+}
+.obsEditorBody.mode-edit .obsWritePane {
+  border-right: none;
+}
+.obsNoteTextarea {
+  flex: 1;
+  width: 100%;
+  border: none;
+  resize: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.65;
+  padding: 18px 20px;
+  outline: none;
+}
+
+/* Wikilink Autocomplete Popover */
+.obsLinkSuggest {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  padding: 4px;
+  z-index: 20;
+}
+.obsLinkSuggest[hidden] {
+  display: none;
+}
+.obsSuggestItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.obsSuggestItem.active,
+.obsSuggestItem:hover {
+  background: var(--accent-soft);
+}
+.obsSuggestType {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+
+/* Safe Rendered Markdown Preview */
+.obsPreviewPane {
+  overflow-y: auto;
+  padding: 20px 24px;
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.68;
+}
+.obsH1 { font-size: 1.65em; font-weight: 700; margin: 0 0 0.55em; letter-spacing: -0.02em; }
+.obsH2 { font-size: 1.28em; font-weight: 700; margin: 1.15em 0 0.45em; border-bottom: 1px solid var(--border); padding-bottom: 0.2em; }
+.obsH3 { font-size: 1.08em; font-weight: 600; margin: 1em 0 0.35em; }
+.obsH4 { font-size: 0.96em; font-weight: 600; margin: 0.9em 0 0.3em; color: var(--text-secondary); }
+.obsP { margin: 0 0 0.78em; }
+.obsHr { border: none; border-top: 1px solid var(--border); margin: 1.2em 0; }
+.obsInlineCode {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+}
+.obsCodeBlock {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin: 0.8em 0;
+}
+.obsQuote {
+  margin: 0.8em 0;
+  padding: 6px 14px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+.obsCallout {
+  margin: 0.9em 0;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+}
+.obsCallout.callout-tip { border-left-color: var(--success); background: var(--success-soft); }
+.obsCallout.callout-warning,
+.obsCallout.callout-caution { border-left-color: var(--warning); background: var(--warning-soft); }
+.obsCallout.callout-important { border-left-color: var(--danger); background: var(--danger-soft); }
+.obsCalloutTitle {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  margin-bottom: 4px;
+}
+.obsCalloutBody p { margin: 0 0 0.35em; font-size: 13.5px; }
+.obsCalloutBody p:last-child { margin-bottom: 0; }
+.obsList { margin: 0.45em 0 0.85em; padding-left: 1.35em; }
+.obsList li { margin-bottom: 0.25em; }
+.obsTaskItem { list-style: none; margin-left: -1.25em; }
+.obsTaskItem label { display: inline-flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.obsTaskItem input[type="checkbox"] { margin-top: 4px; accent-color: var(--accent); cursor: pointer; }
+.obsTaskItem.done span { text-decoration: line-through; color: var(--text-dim); }
+.obsTableWrap { overflow-x: auto; margin: 0.8em 0; }
+.obsTable { width: 100%; border-collapse: collapse; font-size: 13px; }
+.obsTable th, .obsTable td { border: 1px solid var(--border); padding: 7px 10px; text-align: left; }
+.obsTable th { background: var(--bg-subtle); font-weight: 600; }
+.obsWikiLink {
+  border: none;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  padding: 0 5px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.obsWikiLink:hover { text-decoration: underline; }
+.obsWikiLink.unresolved {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-secondary);
+}
+.obsTagChip {
+  border: none;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.82em;
+  padding: 1px 6px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.obsTagChip:hover { color: var(--accent); border-color: var(--accent); }
+.obsEmptyPreview { color: var(--text-dim); font-size: 13.5px; }
+
+/* Backlinks & Quiet Status Bar */
+.obsBacklinksPanel {
+  padding: 7px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  max-height: 76px;
+  overflow-y: auto;
+}
+.obsBacklinksPanel[hidden] { display: none; }
+.obsLinksRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.obsLinksLabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+  margin-right: 2px;
+}
+.obsLinkPill {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--accent);
+  cursor: pointer;
+}
+.obsLinkPill.unresolved {
+  color: var(--text-secondary);
+  border-style: dashed;
+}
+.obsStatusBar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 5px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-subtle);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+.obsStatusSpacer { flex: 1; }
+
+/* --- Interactive Knowledge Graph --- */
+.obsGraphShell {
+  width: min(1080px, 100%);
+  height: min(82dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: obsPop 150ms var(--ease);
+}
+.obsGraphHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.obsGraphTitleRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.obsGraphCounts {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.obsGraphFilters {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.obsGraphFilter {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.obsGraphFilter.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.obsGraphCanvasWrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+}
+#obsGraphCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.obsGraphTooltip {
+  position: absolute;
+  pointer-events: none;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+.obsGraphTooltip[hidden] { display: none; }
+.obsGraphLegend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: var(--glass-bg);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 11px;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+.obsGraphLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.obsGraphLegend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.obsGraphLegend .lg-folder { background: var(--warning); }
+.obsGraphLegend .lg-doc { background: var(--success); }
+.obsGraphLegend .lg-note { background: var(--accent); }
+.obsGraphLegend .lg-tag { background: var(--text-dim); }
+.obsGraphHint { color: var(--text-dim); }
+
+.obsMobileOnly { display: none; }
+@media (max-width: 768px) {
+  .obsBackdrop { padding: 8px; }
+  .obsVaultShell {
+    height: 92dvh;
+    grid-template-columns: 1fr;
+  }
+  .obsVaultMain { display: none; }
+  .obsVaultShell.mobile-editing .obsVaultSidebar { display: none; }
+  .obsVaultShell.mobile-editing .obsVaultMain { display: flex; }
+  .obsMobileOnly { display: inline-flex; }
+  .obsEditorBody.mode-split { grid-template-columns: 1fr; }
+  .obsEditorBody.mode-split .obsPreviewPane { display: none; }
+  .obsTplSelect { display: none; }
+  .obsGraphHint { display: none; }
+}
+
+
 

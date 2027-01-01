@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = 'codebreaker-shell-v3';
+const CACHE_VERSION = 'codebreaker-shell-v4';
 const FONT_CACHE = 'codebreaker-fonts-v1';
 const LIB_CACHE = 'codebreaker-libs-v1';
 
@@ -15,6 +15,7 @@ const APP_SHELL_ASSETS = [
   '/js/firebase-sync.js',
   '/js/icons.js',
   '/js/jee-engine.js',
+  '/js/obsidian-tools.js',
   '/js/storage.js',
   '/js/ui-modals.js',
   '/js/webp-worker.js',

@@ -61,7 +61,10 @@ import {
   applyThemeById,
   normalizeTheme,
   openThemeStudioModal,
+  openRevPackPdfModal,
+  THEMES,
 } from './jee-engine.js';
+import { initObsidianTools } from './obsidian-tools.js';
 
 if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -5036,6 +5039,14 @@ function bindUI() {
     const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
     if ($('dialogModal').classList.contains('open')) return;
+    if (
+      $('obsidianPaletteModal')?.classList.contains('open') ||
+      $('obsidianVaultModal')?.classList.contains('open') ||
+      $('obsidianGraphModal')?.classList.contains('open') ||
+      $('themeStudioModal')?.classList.contains('open')
+    ) {
+      return;
+    }
     if ($('iosInstallModal')?.classList.contains('open')) {
       if (e.key === 'Escape') closeIOSInstallModal();
       return;
@@ -5346,6 +5357,21 @@ function bindUI() {
       saveDocMeta(targetDoc);
       await openDocument(targetDoc.id);
       showToast(`Imported ${files.length} shared screenshot(s)`, 'success');
+    },
+  });
+
+  await initObsidianTools({
+    getFolders: () => app.folders,
+    getDocuments: () => app.documents,
+    getThemes: () => THEMES,
+    openDocument,
+    openFolder,
+    newDocument: () => newDocument(currentFolderId || null),
+    newFolder,
+    openThemeStudio: openThemeStudioModal,
+    openRevPackPdf: openRevPackPdfModal,
+    applyTheme: (id) => {
+      app.theme = applyThemeById(id, { persist: true, notify: true });
     },
   });
 

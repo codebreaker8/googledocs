@@ -38,6 +38,9 @@
           <span class="syncDot"></span>
           <span id="homeSyncLabel">Cloud Sync</span>
         </button>
+        <button id="homeCmdBtn" class="btn-ghost btn-icon" type="button" title="Command Palette (Ctrl+K)" aria-label="Command Palette"></button>
+        <button id="homeVaultBtn" class="btn-ghost btn-icon" type="button" title="Notes Vault (Ctrl+Shift+O)" aria-label="Notes Vault"></button>
+        <button id="homeGraphBtn" class="btn-ghost btn-icon" type="button" title="Knowledge Graph (Ctrl+Shift+G)" aria-label="Knowledge Graph"></button>
         <button id="homeShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="homeThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
       </div>
@@ -88,6 +91,9 @@
           <span class="syncDot"></span>
           <span id="folderSyncLabel">Cloud Sync</span>
         </button>
+        <button id="folderCmdBtn" class="btn-ghost btn-icon" type="button" title="Command Palette (Ctrl+K)" aria-label="Command Palette"></button>
+        <button id="folderVaultBtn" class="btn-ghost btn-icon" type="button" title="Notes Vault (Ctrl+Shift+O)" aria-label="Notes Vault"></button>
+        <button id="folderGraphBtn" class="btn-ghost btn-icon" type="button" title="Knowledge Graph (Ctrl+Shift+G)" aria-label="Knowledge Graph"></button>
         <button id="folderShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
         <button id="folderThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
       </div>
@@ -141,6 +147,9 @@
       <button id="toolbarToggle" class="btn-icon only-desktop" type="button" title="Toggle Toolbar"></button>
       <button id="btnPresent" class="only-desktop" type="button"></button>
       <button id="btnViewMode" class="only-desktop" type="button"></button>
+      <button id="docCmdBtn" class="btn-ghost btn-icon" type="button" title="Command Palette (Ctrl+K)" aria-label="Command Palette"></button>
+      <button id="docVaultBtn" class="btn-ghost btn-icon" type="button" title="Notes Vault (Ctrl+Shift+O)" aria-label="Notes Vault"></button>
+      <button id="docGraphBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Knowledge Graph (Ctrl+Shift+G)" aria-label="Knowledge Graph"></button>
       <button id="docShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
       <button id="docThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
     </div>
@@ -427,6 +436,9 @@
         <div><span>Select all</span><kbd>Ctrl A</kbd></div>
         <div><span>Delete selected</span><kbd>Del</kbd></div>
         <div><span>Restore deleted</span><kbd>Ctrl Z</kbd></div>
+        <div><span>Command Palette</span><kbd>Ctrl K</kbd></div>
+        <div><span>Notes Vault</span><kbd>Ctrl Shift O</kbd></div>
+        <div><span>Knowledge Graph</span><kbd>Ctrl Shift G</kbd></div>
       </div>
     </div>
   </div>
@@ -584,6 +596,140 @@
     </div>
     <p class="modalBody">Choose an aesthetic environment tuned for long, distraction-free reading sessions.</p>
     <div id="themeGrid" class="themeGrid"></div>
+  </div>
+</div>
+
+<!-- OBSIDIAN COMMAND PALETTE (Ctrl+K) -->
+<div id="obsidianPaletteModal" class="modalBackdrop obsBackdrop" aria-hidden="true">
+  <div class="obsPaletteCard" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="obsPaletteSearchRow">
+      <span id="obsPaletteIcon" class="obsPaletteIcon" aria-hidden="true"></span>
+      <input id="obsPaletteInput" class="obsPaletteInput" type="text" placeholder="Type a command, note, document, folder, or #tag…" autocomplete="off" spellcheck="false"/>
+      <kbd class="obsKbdHint">Esc</kbd>
+    </div>
+    <div id="obsPaletteList" class="obsPaletteList" role="listbox"></div>
+    <div class="obsPaletteFoot">
+      <span><kbd>↑↓</kbd> navigate</span>
+      <span><kbd>↵</kbd> open</span>
+      <span><kbd>Ctrl K</kbd> toggle</span>
+    </div>
+  </div>
+</div>
+
+<!-- OBSIDIAN MARKDOWN NOTES VAULT -->
+<div id="obsidianVaultModal" class="modalBackdrop obsBackdrop" aria-hidden="true">
+  <div class="obsVaultShell" role="dialog" aria-modal="true" aria-label="Notes Vault">
+    <aside class="obsVaultSidebar">
+      <div class="obsVaultSideTop">
+        <div class="obsVaultBrand">
+          <span id="obsVaultBrandIcon"></span>
+          <strong>Vault Notes</strong>
+        </div>
+        <div class="obsVaultSideBtns">
+          <button id="obsDailyNoteBtn" class="btn-ghost btn-icon" type="button" title="Today's Daily Note" aria-label="Daily note"></button>
+          <button id="obsNewNoteBtn" class="btn-ghost btn-icon" type="button" title="New Note" aria-label="New note"></button>
+          <button id="obsVaultGraphBtn" class="btn-ghost btn-icon" type="button" title="Open Graph View" aria-label="Graph view"></button>
+          <button id="obsVaultCloseSide" class="btn-ghost btn-icon obsMobileOnly" type="button" title="Close" aria-label="Close"></button>
+        </div>
+      </div>
+      <div class="obsVaultSearchWrap">
+        <input id="obsNoteSearch" class="obsNoteSearch" type="search" placeholder="Search notes or #tags…" autocomplete="off"/>
+      </div>
+      <div id="obsTagBar" class="obsTagBar"></div>
+      <div id="obsNoteList" class="obsNoteList"></div>
+      <div class="obsVaultSideFoot">
+        <button id="obsImportMdBtn" class="obsMiniBtn" type="button">Import .md</button>
+        <button id="obsExportAllMdBtn" class="obsMiniBtn" type="button">Export all</button>
+      </div>
+    </aside>
+
+    <section class="obsVaultMain">
+      <header class="obsNoteHeader">
+        <button id="obsMobileBackBtn" class="btn-ghost btn-icon obsMobileOnly" type="button" aria-label="All notes"></button>
+        <input id="obsNoteTitle" class="obsNoteTitle" type="text" placeholder="Untitled note…" autocomplete="off"/>
+        <div class="obsNoteActions">
+          <div class="obsModeSeg" role="tablist" aria-label="Editor view">
+            <button type="button" class="obsModeBtn" data-mode="edit">Write</button>
+            <button type="button" class="obsModeBtn active" data-mode="split">Split</button>
+            <button type="button" class="obsModeBtn" data-mode="preview">Read</button>
+          </div>
+          <select id="obsTemplateSelect" class="obsTplSelect" aria-label="Insert template" title="Insert note template">
+            <option value="">Template…</option>
+            <option value="daily">Daily Log</option>
+            <option value="formula">Formula Sheet</option>
+            <option value="mistake">Mistake Analysis</option>
+            <option value="chapter">Chapter Summary</option>
+          </select>
+          <button id="obsPinNoteBtn" class="btn-ghost btn-icon" type="button" title="Pin note" aria-label="Pin note"></button>
+          <button id="obsExportMdBtn" class="btn-ghost btn-icon" type="button" title="Download .md" aria-label="Download Markdown"></button>
+          <button id="obsDeleteNoteBtn" class="btn-ghost btn-icon danger" type="button" title="Delete note" aria-label="Delete note"></button>
+          <button id="obsVaultClose" class="btn-ghost btn-icon" type="button" title="Close (Esc)" aria-label="Close vault"></button>
+        </div>
+      </header>
+
+      <div class="obsFormatBar" id="obsFormatBar" aria-label="Markdown formatting">
+        <button type="button" data-md="bold" title="Bold"><strong>B</strong></button>
+        <button type="button" data-md="italic" title="Italic"><em>I</em></button>
+        <button type="button" data-md="heading" title="Heading">H2</button>
+        <button type="button" data-md="code" title="Inline code">&lt;/&gt;</button>
+        <button type="button" data-md="check" title="Checklist">☑</button>
+        <button type="button" data-md="callout" title="Note Callout">Callout</button>
+        <button type="button" data-md="wikilink" title="Insert [[Wikilink]]">[[ ]]</button>
+        <button type="button" data-md="table" title="Insert table">Table</button>
+        <button type="button" data-md="hr" title="Divider">—</button>
+      </div>
+
+      <div id="obsEditorBody" class="obsEditorBody mode-split">
+        <div class="obsWritePane">
+          <textarea id="obsNoteTextarea" class="obsNoteTextarea" placeholder="Start writing in Markdown…&#10;&#10;Use [[Document or Note]] to link pages, #tags to organize, - [ ] for checklists, and > [!NOTE] for callouts." spellcheck="true"></textarea>
+          <div id="obsLinkSuggest" class="obsLinkSuggest" hidden></div>
+        </div>
+        <div id="obsPreviewPane" class="obsPreviewPane"></div>
+      </div>
+
+      <div id="obsBacklinksPanel" class="obsBacklinksPanel"></div>
+
+      <footer class="obsStatusBar">
+        <span id="obsWordCount">0 words</span>
+        <span id="obsReadTime">0 min read</span>
+        <span id="obsLinkStats">0 links</span>
+        <span class="obsStatusSpacer"></span>
+        <span id="obsSaveHint">Saved locally</span>
+      </footer>
+    </section>
+  </div>
+  <input id="obsImportFileInput" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple style="display:none"/>
+</div>
+
+<!-- OBSIDIAN INTERACTIVE KNOWLEDGE GRAPH -->
+<div id="obsidianGraphModal" class="modalBackdrop obsBackdrop" aria-hidden="true">
+  <div class="obsGraphShell" role="dialog" aria-modal="true" aria-label="Knowledge Graph">
+    <header class="obsGraphHeader">
+      <div class="obsGraphTitleRow">
+        <span id="obsGraphBrandIcon"></span>
+        <strong>Knowledge Graph</strong>
+        <span id="obsGraphCounts" class="obsGraphCounts"></span>
+      </div>
+      <div class="obsGraphFilters">
+        <button type="button" class="obsGraphFilter active" data-gtype="folder">Folders</button>
+        <button type="button" class="obsGraphFilter active" data-gtype="doc">Documents</button>
+        <button type="button" class="obsGraphFilter active" data-gtype="note">Notes</button>
+        <button type="button" class="obsGraphFilter active" data-gtype="tag">#Tags</button>
+        <button type="button" id="obsGraphResetBtn" class="obsMiniBtn">Reset</button>
+        <button type="button" id="obsGraphClose" class="btn-ghost btn-icon" aria-label="Close graph"></button>
+      </div>
+    </header>
+    <div class="obsGraphCanvasWrap">
+      <canvas id="obsGraphCanvas"></canvas>
+      <div id="obsGraphTooltip" class="obsGraphTooltip" hidden></div>
+      <div class="obsGraphLegend">
+        <span><i class="lg-folder"></i>Folder</span>
+        <span><i class="lg-doc"></i>Document</span>
+        <span><i class="lg-note"></i>Note</span>
+        <span><i class="lg-tag"></i>Tag</span>
+        <span class="obsGraphHint">Drag nodes · Scroll to zoom · Click to open</span>
+      </div>
+    </div>
   </div>
 </div>
 
