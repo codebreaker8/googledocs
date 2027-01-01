@@ -5310,12 +5310,13 @@ body.zen-reader .docScroll {
 }
 
 /* =====================================================================
-   CLEAN TOP BAR, OVERFLOW MENU & COLLAPSIBLE FLOATING TOOL DOCK
+   CLASSIC CODE BREAKER TWO-ROW AUTO-HIDING BAR, LANDSCAPE LASER VIEW,
+   MOBILE FIXES & LOCAL-FIRST DELTA SYNC UI
    ===================================================================== */
 
 #screenDoc {
-  --topbar-h: 44px;
-  --toolbar-h: 0px;
+  --topbar-h: 46px;
+  --toolbar-h: 44px;
 }
 
 /* Invisible hover wake strip at very top edge on desktop */
@@ -5324,52 +5325,47 @@ body.zen-reader .docScroll {
   top: 0;
   left: 0;
   right: 0;
-  height: 16px;
-  z-index: 62;
+  height: 18px;
+  z-index: 68;
   pointer-events: auto;
 }
 
-/* Single Slim Drawboard-Style Auto-Hiding Top Bar */
-#topBar.dbTopBar {
+/* Row 1: Classic CODE BREAKER Top Header */
+#topBar.cbTopBar {
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   height: var(--topbar-h);
-  padding: 0 10px;
+  padding: 0 10px 0 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: color-mix(in srgb, var(--surface) 84%, transparent);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
-  z-index: 65;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  z-index: 66;
   transform: translateY(0);
   opacity: 1;
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease,
               background-color 220ms var(--ease), border-color 220ms var(--ease);
 }
 
-body.topbar-autohide #topBar.dbTopBar {
-  transform: translateY(calc(-100% - 2px));
-  opacity: 0;
-  pointer-events: none;
-}
-
-.dbZoneLeft {
+.cbZoneLeft {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
-  flex: 1 1 0;
+  flex: 1 1 auto;
 }
 
-.dbZoneLeft .docTitleBtn {
-  max-width: 240px;
-  font-size: 13px;
-  font-weight: 600;
+.cbZoneLeft .docTitleBtn {
+  max-width: min(320px, 34vw);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5380,129 +5376,27 @@ body.topbar-autohide #topBar.dbTopBar {
   color: var(--text);
   cursor: pointer;
 }
-.dbZoneLeft .docTitleBtn:hover {
+.cbZoneLeft .docTitleBtn:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
 
-/* Exactly 6 Core Tools — calm, borderless, Drawboard-clean */
-.dbToolsCenter {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  flex: 0 0 auto;
-  padding: 3px 5px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-}
-
-.dbToolsCenter .toolBtn {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  padding: 0;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary, var(--text-dim));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
-}
-.dbToolsCenter .toolBtn:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
-}
-.dbToolsCenter .toolBtn.active {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
-  color: var(--accent);
-}
-.dbToolsCenter .toolBtn.ephemeral.active {
-  background: rgba(239, 68, 68, 0.16);
-  border-color: rgba(239, 68, 68, 0.38);
-  color: #f87171;
-}
-
-/* Inline Fade / Hold Laser Control (appears ONLY when Laser or View Mode is active) */
-.inlineLaserCtrl {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin: 0 2px;
-  padding: 2px 6px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--surface-elevated, var(--surface)) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
-}
-.inlineLaserCtrl[hidden] {
-  display: none !important;
-}
-.ilModeBtn {
-  height: 24px;
-  padding: 0 7px;
-  border-radius: 6px;
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  transition: background 130ms ease, color 130ms ease;
-}
-.ilModeBtn:hover {
-  color: var(--text);
-}
-.ilModeBtn.active {
-  background: rgba(239, 68, 68, 0.2);
-  color: #f87171;
-}
-.ilSep {
-  width: 1px;
-  height: 14px;
-  background: var(--border);
-  margin: 0 2px;
-}
-.ilColorDot {
-  width: 13px;
-  height: 13px;
-  border-radius: 999px;
-  border: 1.5px solid transparent;
-  padding: 0;
-  cursor: pointer;
-  opacity: 0.65;
-  transition: transform 130ms ease, opacity 130ms ease, border-color 130ms ease;
-}
-.ilColorDot:hover {
-  opacity: 1;
-  transform: scale(1.12);
-}
-.ilColorDot.active {
-  opacity: 1;
-  border-color: #ffffff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
-  transform: scale(1.14);
-}
-
-.dbZoneRight {
+.cbZoneRight {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 3px;
-  flex: 1 1 0;
+  flex: 0 0 auto;
   min-width: 0;
 }
 
-.dbZoneRight .btn-icon {
+.cbZoneRight .btn-icon {
   width: 32px;
   height: 32px;
   min-width: 32px;
   border-radius: 8px;
 }
 
-.dbViewBtn {
+.cbHdrBtn {
   height: 30px;
   padding: 0 9px;
   border-radius: 8px;
@@ -5511,17 +5405,28 @@ body.topbar-autohide #topBar.dbTopBar {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cbHdrSep {
+  width: 1px;
+  height: 18px;
+  background: color-mix(in srgb, var(--border) 90%, transparent);
+  margin: 0 3px;
+  flex-shrink: 0;
 }
 
 .topPageCounter {
   font-size: 11.5px;
-  font-weight: 600;
-  padding: 3px 7px;
+  font-weight: 700;
+  padding: 3px 8px;
   border-radius: 7px;
-  background: color-mix(in srgb, var(--text) 6%, transparent);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
   color: var(--text-dim);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .topStarBtn {
@@ -5540,203 +5445,420 @@ body.topbar-autohide #topBar.dbTopBar {
   color: var(--accent);
 }
 
-/* Pure Aesthetic View Mode: hide non-laser edit buttons, keep Laser ready */
-body.view-only .dbToolsCenter .toolBtn:not([data-tool="laser"]),
-body.view-only #btnUndo,
-body.view-only #btnRedo,
-body.view-only #btnViewMode {
+/* Row 2: Classic Dedicated Laptop Tool Row (all 8 key tools directly visible) */
+#toolbarBar.cbToolbarBar {
+  position: fixed;
+  top: var(--topbar-h);
+  left: 0;
+  right: 0;
+  height: var(--toolbar-h);
+  min-height: var(--toolbar-h);
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: safe center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 86%, transparent);
+  z-index: 65;
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease,
+              background-color 220ms var(--ease), border-color 220ms var(--ease);
+}
+#toolbarBar.cbToolbarBar::-webkit-scrollbar {
   display: none;
 }
 
-/* Full-bleed spacious screenshot canvas stage */
+/* Smooth auto-hide for both rows together during idle reading */
+body.topbar-autohide #topBar.cbTopBar {
+  transform: translateY(calc(-100% - 2px));
+  opacity: 0;
+  pointer-events: none;
+}
+body.topbar-autohide #toolbarBar.cbToolbarBar {
+  transform: translateY(calc(-100% - var(--topbar-h) - 2px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tbGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.tbSep {
+  width: 1px;
+  height: 20px;
+  background: color-mix(in srgb, var(--border) 92%, transparent);
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+#toolbarBar.cbToolbarBar .toolBtn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, var(--text-dim));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+#toolbarBar.cbToolbarBar .toolBtn:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+#toolbarBar.cbToolbarBar .toolBtn.active {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  color: var(--accent);
+}
+#toolbarBar.cbToolbarBar .toolBtn.ephemeral.active {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.48);
+  color: #f87171;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.25);
+}
+#toolbarBar.cbToolbarBar .toolBtn.textGlyph {
+  font-size: 14px;
+  font-weight: 800;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+#toolbarBar.cbToolbarBar .colorSwatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--border-strong, var(--border)) 95%, transparent);
+  overflow: hidden;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#toolbarBar.cbToolbarBar .colorSwatch input[type="color"] {
+  width: 34px;
+  height: 34px;
+  border: none;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+
+#toolbarBar.cbToolbarBar .toolSelect {
+  height: 27px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+  flex-shrink: 0;
+}
+
+.tbMiniIcon {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, var(--text-dim));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.tbMiniIcon:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+.tbMiniIcon.active,
+.tbMiniIcon.locked {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  color: var(--accent);
+}
+.tbMiniIcon.danger {
+  color: #f87171;
+}
+.tbMiniIcon.danger:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.tbTextBtn {
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.tbTextBtn:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+.tbTextBtn.active {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  color: var(--accent);
+}
+
+.tbTextDanger {
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  background: rgba(239, 68, 68, 0.08);
+  color: #f87171;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease;
+}
+.tbTextDanger:hover {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.zoomCluster #zoomLevel {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+  min-width: 36px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Inline Fade / Hold Laser Control inside #toolbarBar */
+.inlineLaserCtrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 2px;
+  padding: 2px 5px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface-elevated, var(--surface)) 94%, transparent);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  flex-shrink: 0;
+}
+.inlineLaserCtrl[hidden] {
+  display: none !important;
+}
+.ilModeBtn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease;
+}
+.ilModeBtn:hover {
+  color: var(--text);
+}
+.ilModeBtn.active {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+.ilSep {
+  width: 1px;
+  height: 13px;
+  background: var(--border);
+  margin: 0 2px;
+}
+.ilColorDot {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.62;
+  transition: transform 130ms ease, opacity 130ms ease, border-color 130ms ease, box-shadow 130ms ease;
+}
+.ilColorDot:hover {
+  opacity: 1;
+  transform: scale(1.14);
+}
+.ilColorDot.active {
+  opacity: 1;
+  border-color: #ffffff;
+  box-shadow: 0 0 9px rgba(255, 255, 255, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.55);
+  transform: scale(1.18);
+}
+.ilColorDot.active[data-lcolor="#ef4444"] {
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+.ilColorDot.active[data-lcolor="#3b82f6"] {
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+.ilColorDot.active[data-lcolor="#10b981"] {
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+.ilColorDot.active[data-lcolor="#f59e0b"] {
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.85), 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+/* Desktop spacious canvas stage clearing both rows */
 #screenDoc .docScroll {
-  padding-top: calc(var(--topbar-h) + 16px);
+  padding-top: calc(var(--topbar-h) + var(--toolbar-h) + 16px);
   padding-bottom: 48px;
   min-height: 100dvh;
 }
+
+/* Pure Centered Full-Screen Landscape View + Glowing Laser Pill */
+body.view-only #toolbarBar.cbToolbarBar,
+body.single-page.view-only #toolbarBar.cbToolbarBar {
+  display: none !important;
+}
 body.single-page #screenDoc .docScroll {
-  padding-top: calc(var(--topbar-h) + 12px);
-  padding-bottom: 24px;
+  padding: 16px 16px 76px;
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
   align-items: center;
 }
-body.view-only #presentationBadge {
+body.single-page .pageViewport {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  margin: 0 auto;
+}
+body.single-page .pageBlock {
+  margin: 0 auto !important;
+}
+body.single-page.view-only #presentationBadge {
   opacity: 0.48;
   font-size: 11px;
   padding: 4px 10px;
 }
 
-/* Quiet Overflow Menu (#docMorePopover) */
+#singlePageControls.viewLaserPill {
+  position: fixed;
+  left: 50%;
+  right: auto;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid color-mix(in srgb, var(--border-strong, var(--border)) 92%, transparent);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.48);
+  gap: 5px;
+  align-items: center;
+  z-index: 210;
+  max-width: calc(100vw - 20px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#singlePageControls.viewLaserPill::-webkit-scrollbar {
+  display: none;
+}
+#singlePageControls.viewLaserPill .btn-icon {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  border-radius: 999px;
+}
+.vlpSep {
+  width: 1px;
+  height: 18px;
+  background: color-mix(in srgb, var(--border) 90%, transparent);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+.vlpLaserWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.vlpClearBtn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fca5a5;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vlpClearBtn:hover {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+/* Mobile Overflow Menu (#docMorePopover.only-mobile) */
 .docMorePopover {
   position: fixed;
   top: calc(var(--topbar-h) + 6px);
   right: 10px;
-  width: 262px;
+  width: 240px;
   max-height: calc(100dvh - var(--topbar-h) - 24px);
   overflow-y: auto;
-  padding: 9px;
+  padding: 7px;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
   border: 1px solid var(--border);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.46);
-  z-index: 120;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48);
+  z-index: 160;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 .docMorePopover[hidden] {
   display: none !important;
-}
-
-.dmpLabel {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-  padding: 2px 6px 4px;
-}
-
-.dmpToolGrid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding-bottom: 6px;
-}
-
-.dmpToolTile {
-  height: 36px;
-  width: 100%;
-  padding: 0;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-.dmpToolTile:hover {
-  background: color-mix(in srgb, var(--text) 9%, transparent);
-}
-.dmpToolTile.active {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
-  color: var(--accent);
-}
-.dmpToolTile.textGlyph {
-  font-size: 14px;
-  font-weight: 700;
-  font-family: Georgia, 'Times New Roman', serif;
-}
-
-.dmpStyleRow,
-.dmpStickyRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 4px;
-}
-.dmpMiniLabel {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-dim);
-  white-space: nowrap;
-}
-.dmpMiniIcon {
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.dmpMiniIcon:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-.dmpMiniIcon.active,
-.dmpMiniIcon.locked {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
-  color: var(--accent);
-}
-.dmpStyleRow .toolSelect,
-.dmpStickyRow .toolSelect {
-  height: 28px;
-  font-size: 11.5px;
-  padding: 0 6px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  border: 1px solid var(--border);
-  color: var(--text);
-}
-.dmpStickyRow .toolSelect {
-  margin-left: auto;
-}
-.dmpInlineDanger {
-  height: 26px;
-  padding: 0 8px;
-  border-radius: 7px;
-  border: 1px solid rgba(239, 68, 68, 0.28);
-  background: rgba(239, 68, 68, 0.08);
-  color: #f87171;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.dmpInlineDanger:hover {
-  background: rgba(239, 68, 68, 0.18);
-}
-
-.dmpRow.dmpZoomRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 4px 4px 5px;
-}
-.dmpRow.dmpZoomRow button {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.dmpRow.dmpZoomRow button:hover {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-.dmpRow.dmpZoomRow #zoomLevel {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  min-width: 42px;
-  text-align: center;
 }
 .dmpItem {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 10px 12px;
   border-radius: 9px;
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -5755,20 +5877,22 @@ body.view-only #presentationBadge {
   margin: 4px 6px;
 }
 
+/* Sticky Note Color Dots inside toolbar */
 .stickyThemeDots {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   padding: 0 2px;
+  flex-shrink: 0;
 }
 .stDockDot {
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   border-radius: 999px;
   border: 2px solid transparent;
   padding: 0;
   cursor: pointer;
-  opacity: 0.72;
+  opacity: 0.7;
   transition: transform 0.14s ease, opacity 0.14s ease, border-color 0.14s ease;
 }
 .stDockDot:hover {
@@ -5779,7 +5903,48 @@ body.view-only #presentationBadge {
   opacity: 1;
   border-color: #ffffff;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
-  transform: scale(1.14);
+  transform: scale(1.16);
+}
+
+/* Local-first Delta Sync controls inside #syncModal */
+.syncDeltaPrefs {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 88%, transparent);
+}
+.syncToggleRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+.syncToggleRow input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.syncMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.syncPendingBadge {
+  font-weight: 600;
+  color: var(--accent);
+}
+.syncLastAt {
+  white-space: nowrap;
 }
 
 /* Upgraded Sticky Note Inline Editor Card */
@@ -5889,21 +6054,112 @@ body.view-only #presentationBadge {
   line-height: 1.42;
 }
 
-/* Mobile Adaptive Refinements (Combined Scroll / Flip, ≥44px touch targets) */
+/* Hide Paste FAB whenever popover, page sheet, or mobile menu is open (zero overlap!) */
+body.mobile-popover-open .mobilePasteFab,
+body.mobile-sheet-open .mobilePasteFab,
+body.mobile-menu-open .mobilePasteFab,
+body.single-page .mobilePasteFab {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Clean 5-column Mobile Quick Tools Popover with Fade/Hold Laser row */
+.mobileToolPopover {
+  flex-direction: column;
+  gap: 8px;
+}
+.mobileToolPopover[hidden] {
+  display: none !important;
+}
+.mtpGrid.mtpGrid5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+}
+.mtpGrid.mtpGrid5 button {
+  min-height: 44px;
+  padding: 4px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 9px;
+}
+.mtpLaserRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 2px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+.mtpMiniLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.mtpModeSeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  flex: 1;
+  max-width: 160px;
+}
+.mtpModeBtn {
+  flex: 1;
+  height: 30px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mtpModeBtn.active {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+.mtpClearBtn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fca5a5;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Mobile Adaptive Fixes (no double padding, centered page, crisp >=44px targets) */
 @media (max-width: 900px) {
   .topBarWakeZone {
-    display: none;
+    display: none !important;
   }
-  .dbZoneLeft .docTitleBtn {
-    max-width: 44vw;
+  #toolbarBar.cbToolbarBar {
+    display: none !important;
+  }
+  #topBar.cbTopBar {
+    padding: 0 6px 0 4px;
+  }
+  .cbZoneLeft .docTitleBtn {
+    max-width: 48vw;
+    font-size: 13px;
   }
   #screenDoc .docScroll {
-    padding-top: calc(var(--topbar-h) + 8px);
-    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    padding-top: 0;
+    padding-bottom: 0;
+    min-height: 100%;
   }
-  .mtpGrid button {
-    min-height: 44px;
-    font-size: 12.5px;
+  body.single-page #screenDoc .docScroll {
+    padding: calc(var(--topbar-h) + 6px) 6px calc(68px + env(safe-area-inset-bottom, 0px));
+    align-items: center;
+    justify-content: center;
   }
   .gpdfDock {
     padding: 4px 6px;
@@ -5912,11 +6168,25 @@ body.view-only #presentationBadge {
     min-height: 40px;
     min-width: 40px;
   }
+  #singlePageControls.viewLaserPill {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .vlpLaserWrap {
+    gap: 4px;
+  }
+  #docMorePopover.only-mobile {
+    display: flex;
+  }
+  #docMorePopover.only-mobile[hidden] {
+    display: none !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  #topBar.dbTopBar,
-  .dbToolsCenter .toolBtn,
+  #topBar.cbTopBar,
+  #toolbarBar.cbToolbarBar,
   .ilModeBtn,
   .ilColorDot,
   .pageViewport {
@@ -5924,4 +6194,5 @@ body.view-only #presentationBadge {
     animation: none !important;
   }
 }
+
 

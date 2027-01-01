@@ -44,18 +44,18 @@ function isAnyModalBlocking() {
   return ids.some((id) => document.getElementById(id)?.classList.contains('open'));
 }
 
-// ---------- Slim Drawboard-Style Auto-Hiding Top Bar ----------
+// ---------- Classic Two-Row Auto-Hiding Laptop Bar ----------
 
 function canTopBarAutoHide() {
   if (!isDocScreenActive()) return false;
+  if (window.innerWidth <= 900) return false;
   if (_moreOpen || isAnyModalBlocking() || _ctx?.isViewerOpen?.()) return false;
   if (document.getElementById('pageSidebar')?.classList.contains('open')) return false;
-  if (document.getElementById('mobileToolPopover') && !document.getElementById('mobileToolPopover').hidden) return false;
   if (_topBarPointerNear) return false;
-  // On desktop, softly auto-hide only while reading (pan) or View Mode
   const tool = _ctx?.getToolState?.()?.tool || 'pan';
   const mode = _ctx?.getMode?.() || 'edit';
-  return mode === 'view' || tool === 'pan';
+  // Smoothly auto-hide in Read/Pan mode or View/Presentation mode; stay pinned while actively drawing!
+  return mode === 'view' || mode === 'present' || tool === 'pan';
 }
 
 export function wakeTopBar({ delay = 2600 } = {}) {
@@ -72,6 +72,7 @@ export function wakeTopBar({ delay = 2600 } = {}) {
 function bindTopBarAutoHide() {
   const wakeZone = document.getElementById('topBarWakeZone');
   const topBar = document.getElementById('topBar');
+  const toolbarBar = document.getElementById('toolbarBar');
 
   const enterTop = () => {
     _topBarPointerNear = true;
@@ -79,17 +80,19 @@ function bindTopBarAutoHide() {
   };
   const leaveTop = () => {
     _topBarPointerNear = false;
-    wakeTopBar({ delay: 1800 });
+    wakeTopBar({ delay: 1900 });
   };
 
   wakeZone?.addEventListener('pointerenter', enterTop);
   topBar?.addEventListener('pointerenter', enterTop);
+  toolbarBar?.addEventListener('pointerenter', enterTop);
   topBar?.addEventListener('pointerleave', leaveTop);
+  toolbarBar?.addEventListener('pointerleave', leaveTop);
   wakeZone?.addEventListener('pointerleave', leaveTop);
 
   document.addEventListener('pointermove', (e) => {
     if (!isDocScreenActive() || window.innerWidth <= 900) return;
-    if (e.clientY <= 58) {
+    if (e.clientY <= 92) {
       if (!_topBarPointerNear) {
         _topBarPointerNear = true;
       }
@@ -102,17 +105,17 @@ function bindTopBarAutoHide() {
 
   document.addEventListener('pointerdown', (e) => {
     if (!isDocScreenActive()) return;
-    if (e.target.closest?.('#topBar, #docMorePopover, #mobileToolPopover, #gpdfDock')) {
+    if (e.target.closest?.('#topBar, #toolbarBar, #docMorePopover, #mobileToolPopover, #gpdfDock, #singlePageControls')) {
       wakeTopBar({ delay: 3200 });
       return;
     }
-    if (document.body.classList.contains('topbar-autohide') && e.clientY <= 90) {
-      wakeTopBar({ delay: 3000 });
+    if (document.body.classList.contains('topbar-autohide') && e.clientY <= 104) {
+      wakeTopBar({ delay: 3200 });
     }
   }, { passive: true });
 }
 
-// ---------- Overflow Menu (#btnDocMoreMenu -> #docMorePopover) ----------
+// ---------- Mobile Overflow Menu (#btnDocMoreMenu -> #docMorePopover) ----------
 
 export function setDocMoreMenuOpen(open) {
   const pop = document.getElementById('docMorePopover');
@@ -123,8 +126,7 @@ export function setDocMoreMenuOpen(open) {
   pop.classList.toggle('open', _moreOpen);
   btn.classList.toggle('active', _moreOpen);
   btn.setAttribute('aria-expanded', _moreOpen ? 'true' : 'false');
-  if (_moreOpen) wakeTopBar();
-  else wakeTopBar({ delay: 2200 });
+  document.body.classList.toggle('mobile-menu-open', _moreOpen);
 }
 
 function bindDocMoreMenu() {
@@ -138,11 +140,10 @@ function bindDocMoreMenu() {
     haptic(5);
   });
 
-  // Auto-close after clicking action buttons or picking a secondary tool
   pop.addEventListener('click', (e) => {
-    const closeable = e.target.closest('button.dmpItem, button.dmpToolTile');
+    const closeable = e.target.closest('button.dmpItem');
     if (closeable) {
-      setTimeout(() => setDocMoreMenuOpen(false), 40);
+      setTimeout(() => setDocMoreMenuOpen(false), 30);
     }
   });
 
@@ -154,7 +155,7 @@ function bindDocMoreMenu() {
   });
 }
 
-// ---------- Ephemeral Overlay Laser Suite (Inline in Top Bar) ----------
+// ---------- Unified Ephemeral Laser Suite (Toolbar + View Pill + Mobile Popover) ----------
 
 export function clearAllOverlayLasers() {
   const instances = _ctx?.getPageInstances?.() || {};
@@ -171,67 +172,74 @@ export function clearActiveLaserWithToast() {
 }
 
 export function syncInlineLaserUI() {
-  const ctrl = document.getElementById('inlineLaserCtrl');
   const ts = _ctx?.getToolState?.();
-  if (!ctrl || !ts) return;
+  if (!ts) return;
 
+  const ctrl = document.getElementById('inlineLaserCtrl');
   const isLaserActive = isDocScreenActive() && (ts.tool === 'laser' || _ctx?.getMode?.() === 'view');
-  ctrl.hidden = !isLaserActive;
-  if (!isLaserActive) return;
+  if (ctrl) ctrl.hidden = !isLaserActive;
 
   const curMode = ts.laserMode === 'persistent' ? 'persistent' : 'trail';
-  ctrl.querySelectorAll('[data-lmode]').forEach((b) => {
-    const active = b.dataset.lmode === curMode;
+  const curColor = (ts.laserColor || '#ef4444').toLowerCase();
+
+  document.querySelectorAll('[data-lmode], [data-mlmode]').forEach((b) => {
+    const target = b.dataset.lmode || b.dataset.mlmode;
+    const active = target === curMode;
     b.classList.toggle('active', active);
     b.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
-  ctrl.querySelectorAll('[data-lcolor]').forEach((b) => {
-    b.classList.toggle('active', (ts.laserColor || '#ef4444').toLowerCase() === b.dataset.lcolor.toLowerCase());
+  document.querySelectorAll('[data-lcolor]').forEach((b) => {
+    b.classList.toggle('active', curColor === (b.dataset.lcolor || '').toLowerCase());
   });
 }
 
-function bindInlineLaserCtrl() {
-  const ctrl = document.getElementById('inlineLaserCtrl');
-  if (ctrl) {
-    ctrl.querySelectorAll('[data-lmode]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const ts = _ctx?.getToolState?.();
-        if (!ts) return;
-        ts.laserMode = btn.dataset.lmode === 'persistent' ? 'persistent' : 'trail';
-        const legacySel = document.getElementById('laserMode');
-        if (legacySel) legacySel.value = ts.laserMode;
-        if (ts.laserMode === 'trail') {
-          // Clear spotlight if left over
-          Object.values(_ctx?.getPageInstances?.() || {}).forEach((inst) => {
-            inst.spotlightPos = null;
-            inst.renderLaser?.();
-          });
-        }
-        _ctx?.persistToolState?.();
-        syncInlineLaserUI();
-        haptic(5);
-      });
-    });
-
-    ctrl.querySelectorAll('[data-lcolor]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const ts = _ctx?.getToolState?.();
-        if (!ts) return;
-        ts.laserColor = btn.dataset.lcolor || '#ef4444';
-        const oldInput = document.getElementById('laserColor');
-        if (oldInput) oldInput.value = ts.laserColor;
-        _ctx?.persistToolState?.();
-        syncInlineLaserUI();
-        haptic(5);
-      });
+function setLaserModeAndSync(nextMode) {
+  const ts = _ctx?.getToolState?.();
+  if (!ts) return;
+  ts.laserMode = nextMode === 'persistent' ? 'persistent' : 'trail';
+  const legacySel = document.getElementById('laserMode');
+  if (legacySel) legacySel.value = ts.laserMode;
+  if (ts.laserMode === 'trail') {
+    Object.values(_ctx?.getPageInstances?.() || {}).forEach((inst) => {
+      inst.spotlightPos = null;
+      inst.renderLaser?.();
     });
   }
+  _ctx?.persistToolState?.();
+  syncInlineLaserUI();
+  haptic(5);
+}
 
-  document.getElementById('btnClearLaser')?.addEventListener('click', () => {
-    clearActiveLaserWithToast();
+function setLaserColorAndSync(hex) {
+  const ts = _ctx?.getToolState?.();
+  if (!ts) return;
+  ts.laserColor = hex || '#ef4444';
+  const oldInput = document.getElementById('laserColor');
+  if (oldInput) oldInput.value = ts.laserColor;
+  _ctx?.persistToolState?.();
+  syncInlineLaserUI();
+  haptic(5);
+}
+
+function bindLaserControls() {
+  document.querySelectorAll('#inlineLaserCtrl [data-lmode], #viewLaserModeWrap [data-lmode], #mobileToolPopover [data-mlmode]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setLaserModeAndSync(btn.dataset.lmode || btn.dataset.mlmode);
+    });
   });
+
+  document.querySelectorAll('#inlineLaserCtrl [data-lcolor], #viewLaserModeWrap [data-lcolor]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setLaserColorAndSync(btn.dataset.lcolor);
+    });
+  });
+
+  document.getElementById('btnClearLaser')?.addEventListener('click', clearActiveLaserWithToast);
+  document.getElementById('viewClearLaserBtn')?.addEventListener('click', clearActiveLaserWithToast);
+  document.getElementById('mobPopClearLaser')?.addEventListener('click', clearActiveLaserWithToast);
+  document.getElementById('mobClearLaserBtn')?.addEventListener('click', clearActiveLaserWithToast);
 }
 
 // ---------- Stylus Lock / True Tablet Palm Rejection ----------
@@ -243,7 +251,7 @@ export function applyPalmRejection(enabled, { persist = true, notify = false } =
   if (btn) {
     btn.classList.toggle('active', _palmRejection);
     btn.setAttribute('aria-pressed', _palmRejection ? 'true' : 'false');
-    btn.innerHTML = `${icon('stylus', 'ic-sm')}<span>${_palmRejection ? 'Stylus Lock: ON' : 'Stylus Lock'}</span>`;
+    btn.innerHTML = `${icon('stylus', 'ic-sm')}<span>${_palmRejection ? 'Stylus ON' : 'Stylus'}</span>`;
     btn.title = _palmRejection
       ? 'Stylus Lock ON — ignoring finger drawing, 2-finger pinch/zoom allowed'
       : 'Stylus Lock (Palm Rejection — ignore touch drawing)';
@@ -304,7 +312,6 @@ function setupScrollPageObserver() {
         const pid = best.target.dataset.pageId;
         const doc = _ctx?.getCurrentDoc?.();
         if (doc && pid !== _ctx?.getActivePageId?.()) {
-          // Wipe ephemeral laser rough strokes whenever the reader moves to a different page
           if (_lastScrollPageId && _lastScrollPageId !== pid) {
             clearAllOverlayLasers();
           }
@@ -358,7 +365,7 @@ export function setViewLayout(nextLayout, { persist = true, notify = false } = {
   if (btn) {
     const isFlip = _viewLayout === 'flip';
     btn.classList.toggle('active', isFlip);
-    btn.innerHTML = `${icon(isFlip ? 'swipeView' : 'scrollView', 'ic-sm')}<span>${isFlip ? 'Layout: Flip' : 'Layout: Scroll'}</span>`;
+    btn.innerHTML = `${icon(isFlip ? 'swipeView' : 'scrollView', 'ic-sm')}<span>${isFlip ? 'Flip' : 'Scroll'}</span>`;
     btn.title = isFlip ? 'Layout: Single-Page Flip (click for Scroll)' : 'Layout: Continuous Scroll (click for Flip)';
   }
   applyFlipViewVisibility(0);
@@ -416,7 +423,7 @@ function isEdgeNavAllowed() {
   if (isAnyModalBlocking()) return false;
   const tool = _ctx?.getToolState?.()?.tool || 'pan';
   const mode = _ctx?.getMode?.() || 'edit';
-  return mode === 'present' || mode === 'view' || tool === 'select' || tool === 'pan';
+  return mode === 'present' || tool === 'select' || tool === 'pan';
 }
 
 export function updateEdgeNavState() {
@@ -457,7 +464,6 @@ function bindEdgeNavZones() {
   bindZone('edgeNavLeft', -1);
   bindZone('edgeNavRight', 1);
 
-  // 2-finger horizontal trackpad swipe (wheel deltaX) with debounce lock in Flip mode
   const sc = document.getElementById('docScroll');
   if (sc) {
     sc.addEventListener('wheel', (e) => {
@@ -474,7 +480,7 @@ function bindEdgeNavZones() {
   }
 }
 
-// ---------- Cloze Tapes (Reveal All / Hide All, tucked inside overflow menu) ----------
+// ---------- Cloze Tapes (Reveal All / Hide All) ----------
 
 export function toggleAllClozeTapes() {
   const activeId = _ctx?.getActivePageId?.();
@@ -499,7 +505,17 @@ export function toggleAllClozeTapes() {
   showToast(_tapesRevealed ? 'All Cloze Tapes revealed' : 'All Cloze Tapes hidden');
 }
 
-// ---------- Mobile Bottom Quick Tools Popover (< 768px) ----------
+// ---------- Mobile Bottom Quick Tools Popover (auto-hides Paste FAB!) ----------
+
+function setMobileToolPopoverOpen(open) {
+  const toggleBtn = document.getElementById('dockToolsBtn');
+  const pop = document.getElementById('mobileToolPopover');
+  if (!toggleBtn || !pop) return;
+  const show = !!open;
+  pop.hidden = !show;
+  toggleBtn.classList.toggle('active', show);
+  document.body.classList.toggle('mobile-popover-open', show);
+}
 
 function bindMobileToolPopover() {
   const toggleBtn = document.getElementById('dockToolsBtn');
@@ -509,16 +525,15 @@ function bindMobileToolPopover() {
   toggleBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     const show = pop.hidden;
-    pop.hidden = !show;
-    toggleBtn.classList.toggle('active', show);
+    setMobileToolPopoverOpen(show);
+    syncInlineLaserUI();
     haptic(6);
   });
 
   document.addEventListener('pointerdown', (e) => {
     if (pop.hidden) return;
     if (!pop.contains(e.target) && !toggleBtn.contains(e.target)) {
-      pop.hidden = true;
-      toggleBtn.classList.remove('active');
+      setMobileToolPopoverOpen(false);
     }
   });
 
@@ -527,8 +542,7 @@ function bindMobileToolPopover() {
       const t = b.dataset.mtool;
       if (t === 'palm') togglePalmRejection();
       else if (t) _ctx?.selectTool?.(t);
-      pop.hidden = true;
-      toggleBtn.classList.remove('active');
+      setMobileToolPopoverOpen(false);
     });
   });
 
@@ -582,6 +596,7 @@ export function onScreenChanged(screenId) {
   if (screenId !== 'screenDoc') {
     clearAllOverlayLasers();
     setDocMoreMenuOpen(false);
+    setMobileToolPopoverOpen(false);
     document.body.classList.remove('topbar-autohide');
     clearTimeout(_topBarIdleTimer);
   }
@@ -613,7 +628,7 @@ export function initStudySuite(ctx) {
 
   bindTopBarAutoHide();
   bindDocMoreMenu();
-  bindInlineLaserCtrl();
+  bindLaserControls();
   bindEdgeNavZones();
   bindMobileToolPopover();
 
@@ -626,9 +641,10 @@ export function initStudySuite(ctx) {
     const tag = e.target?.tagName;
     const inField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 
-    if (e.key === 'Escape' && _moreOpen) {
-      setDocMoreMenuOpen(false);
-      return;
+    if (e.key === 'Escape') {
+      if (_moreOpen) { setDocMoreMenuOpen(false); return; }
+      const mpop = document.getElementById('mobileToolPopover');
+      if (mpop && !mpop.hidden) { setMobileToolPopoverOpen(false); return; }
     }
 
     if (inField || isAnyModalBlocking() || _ctx?.isViewerOpen?.()) return;
@@ -642,7 +658,7 @@ export function initStudySuite(ctx) {
       return;
     }
 
-    // X -> Cloze Tape (hidden tool shortcut)
+    // X -> Cloze Tape
     if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'x') {
       if (isDocScreenActive() && _ctx?.getMode?.() === 'edit') {
         e.preventDefault();

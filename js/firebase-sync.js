@@ -53,6 +53,8 @@ const ROOT_PATH = 'users/owner';
 const OUTBOX_KEY = 'fb_outbox_v1';
 const TOMBSTONE_KEY = 'fb_tombstones_v1';
 const CLIENT_ID_KEY = 'fb_client_id_v1';
+const AUTO_SYNC_KEY = 'fb_auto_sync_new_v1';
+const LAST_SYNC_AT_KEY = 'fb_last_sync_at_v1';
 
 const DOWNLOAD_CONCURRENCY = 10;
 const UPLOAD_CONCURRENCY = 6;
@@ -87,6 +89,8 @@ let _syncPhase = '';
 
 let progress = { done: 0, total: 0, label: '' };
 let lastVerifiedSummary = null;
+let autoSyncNewPages = true;
+let lastSyncAt = 0;
 
 let outbox = new Map(); // dedupeKey -> mutation
 let tombstones = { folders: {}, docs: {}, pages: {} };
@@ -424,6 +428,19 @@ export function hasActiveCloud() {
   return !!(currentUser && db);
 }
 
+export function getAutoSyncNewPages() {
+  return !!autoSyncNewPages;
+}
+
+export function setAutoSyncNewPages(enabled) {
+  autoSyncNewPages = !!enabled;
+  putMeta(AUTO_SYNC_KEY, autoSyncNewPages).catch(() => {});
+  emitState();
+  if (autoSyncNewPages && currentUser && navigator.onLine && outbox.size > 0) {
+    flushOutbox().catch(() => {});
+  }
+}
+
 export function getSyncInfo() {
   let effectiveState = syncState;
   if (!currentUser) {
@@ -433,7 +450,7 @@ export function getSyncInfo() {
   } else if (_isSyncing || _activeOps > 0 || _dlWorkers > 0 || _ulWorkers > 0) {
     effectiveState = 'syncing';
   } else if (syncState !== 'error') {
-    effectiveState = isConnected || _initialSynced ? 'online' : 'connecting';
+    effectiveState = 'online';
   }
   return {
     state: effectiveState,
@@ -448,9 +465,11 @@ export function getSyncInfo() {
       : null,
     allowedEmail: ALLOWED_EMAIL,
     queuedCount: outbox.size,
+    autoSyncNewPages,
+    lastSyncAt,
     progress: { ...progress },
     lastVerifiedSummary,
-    connected: isConnected || _initialSynced,
+    connected: !!currentUser && navigator.onLine,
   };
 }
 
@@ -465,10 +484,12 @@ function emitState() {
 }
 
 async function loadPersistedMeta() {
-  const [savedClientId, savedOutbox, savedTombs] = await Promise.all([
+  const [savedClientId, savedOutbox, savedTombs, savedAutoSync, savedLastSync] = await Promise.all([
     getMeta(CLIENT_ID_KEY).catch(() => ''),
     getMeta(OUTBOX_KEY).catch(() => []),
     getMeta(TOMBSTONE_KEY).catch(() => null),
+    getMeta(AUTO_SYNC_KEY).catch(() => true),
+    getMeta(LAST_SYNC_AT_KEY).catch(() => 0),
   ]);
   if (typeof savedClientId === 'string' && savedClientId.length > 3) {
     CLIENT_ID = savedClientId;
@@ -485,6 +506,8 @@ async function loadPersistedMeta() {
       pages: savedTombs.pages || {},
     };
   }
+  autoSyncNewPages = savedAutoSync !== false;
+  lastSyncAt = Number(savedLastSync) || 0;
 }
 
 function scheduleSaveOutbox() {
@@ -1024,11 +1047,11 @@ export async function reconcileWithCloud() {
 
       _initialSynced = true;
       _syncPhase = '';
-      attachRealtimeListeners();
+      lastSyncAt = Date.now();
+      putMeta(LAST_SYNC_AT_KEY, lastSyncAt).catch(() => {});
 
       if (elementUploadErrors > 0) {
         setState('error', normalizeFirebaseError(firstElementError));
-        scheduleAutoRetry();
       } else {
         setState(navigator.onLine ? 'online' : 'offline');
       }
@@ -1102,9 +1125,8 @@ export async function initFirebaseSync(callbacks = {}) {
   });
 
   window.addEventListener('online', () => {
-    if (currentUser) {
-      flushOutbox();
-      reconcileWithCloud().catch(() => {});
+    if (currentUser && autoSyncNewPages && outbox.size > 0) {
+      flushOutbox().catch(() => {});
     }
   });
   window.addEventListener('offline', () => {
@@ -1137,10 +1159,14 @@ export async function initFirebaseSync(callbacks = {}) {
     }
 
     currentUser = user;
-    isConnected = false; // Let Phase 1 use instant HTTPS REST until .info/connected confirms WS!
-    setState('syncing');
+    isConnected = false;
+    // Local-first: do NOT auto-download the entire RTDB tree on every cold load!
+    // Only flush pending new/edited pages if auto-sync new pages is enabled.
+    setState(navigator.onLine ? 'online' : 'offline');
     handlers.onAuthChanged?.(user);
-    await reconcileWithCloud();
+    if (autoSyncNewPages && navigator.onLine && outbox.size > 0) {
+      flushOutbox().catch(() => {});
+    }
   });
 }
 
@@ -1196,7 +1222,10 @@ function enqueueMutation(key, action) {
   outbox.set(key, action);
   scheduleSaveOutbox();
   emitState();
-  flushOutbox();
+  // Push immediately only when signed in AND user enabled auto-sync for new/edited pages
+  if (currentUser && autoSyncNewPages && navigator.onLine) {
+    flushOutbox();
+  }
 }
 
 async function flushOutbox() {
@@ -1406,7 +1435,7 @@ export function pushPageElements(docId, pageId, elements, updatedAt = Date.now()
 
 export function pushPageImage(docId, pageId, baseDataUrl, width, height, updatedAt = Date.now()) {
   if (!docId || !pageId || !baseDataUrl) return;
-  if (db && currentUser && navigator.onLine) {
+  if (db && currentUser && autoSyncNewPages && navigator.onLine) {
     enqueueUpload(docId, pageId, width, height, updatedAt, baseDataUrl, true);
   } else {
     enqueueMutation(`img:${pageKey(docId, pageId)}`, {

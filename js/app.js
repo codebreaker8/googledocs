@@ -37,6 +37,7 @@ import {
   pushPageImage,
   requestPageImageCloud,
   prioritizePageImageCloud,
+  setAutoSyncNewPages,
 } from './firebase-sync.js';
 import {
   PageInstance,
@@ -62,6 +63,7 @@ import {
   normalizeTheme,
   openThemeStudioModal,
   openRevPackPdfModal,
+  openBlankTemplateModal,
   THEMES,
 } from './jee-engine.js';
 import { initObsidianTools } from './obsidian-tools.js';
@@ -237,13 +239,11 @@ function renderStaticIcons() {
     if (el) el.innerHTML = themeIcon;
   });
   const docThemeBtn = $('docThemeBtn');
-  if (docThemeBtn) docThemeBtn.innerHTML = `${themeIcon}<span>Theme Studio</span>`;
-  ['homeShortcutsBtn', 'folderShortcutsBtn'].forEach((id) => {
+  if (docThemeBtn) docThemeBtn.innerHTML = themeIcon;
+  ['homeShortcutsBtn', 'folderShortcutsBtn', 'docShortcutsBtn'].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = icon('keyboard');
   });
-  const docShortcutsBtn = $('docShortcutsBtn');
-  if (docShortcutsBtn) docShortcutsBtn.innerHTML = `${icon('keyboard', 'ic-sm')}<span>Keyboard Shortcuts</span>`;
   $('searchIconSlot').innerHTML = icon('search', 'ic-sm');
   $('btnExportBackup').innerHTML = `${icon('download', 'ic-sm')}<span>Export</span>`;
   $('btnImportBackup').innerHTML = `${icon('upload', 'ic-sm')}<span>Import</span>`;
@@ -256,8 +256,8 @@ function renderStaticIcons() {
   $('zoomInBtn').innerHTML = icon('plus', 'ic-sm');
   $('zoomResetBtn').innerHTML = icon('reset', 'ic-sm');
   $('zoomLockBtn').innerHTML = icon('unlock', 'ic-sm');
-  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span>Upload PDF / Image</span>`;
-  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>Export PDF</span>`;
+  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span>Upload</span>`;
+  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>PDF</span>`;
   updateFitModeUI();
   const tbTog = $('toolbarToggle');
   if (tbTog) tbTog.innerHTML = icon('sliders', 'ic-sm');
@@ -371,8 +371,10 @@ function updateAccountUI(user) {
   const accRow = $('cloudAccountRow');
   const signedOutBox = $('cloudSignedOutBox');
   const syncBtn = $('btnVerifySync');
+  const deltaPrefs = $('syncDeltaPrefs');
   if (user) {
     if (accRow) accRow.style.display = 'flex';
+    if (deltaPrefs) deltaPrefs.style.display = 'flex';
     if (signedOutBox) signedOutBox.style.display = 'none';
     if (syncBtn) syncBtn.style.display = 'inline-flex';
     const nameEl = $('cloudUserName');
@@ -397,6 +399,7 @@ function updateAccountUI(user) {
     }
   } else {
     if (accRow) accRow.style.display = 'none';
+    if (deltaPrefs) deltaPrefs.style.display = 'none';
     if (signedOutBox) signedOutBox.style.display = 'flex';
     if (syncBtn) syncBtn.style.display = 'none';
   }
@@ -409,16 +412,17 @@ function updateSyncUI(info = getSyncInfo()) {
   const progTotal = info?.progress?.total || 0;
   const progDone = info?.progress?.done || 0;
   const lastVerifiedSummary = info?.lastVerifiedSummary || null;
+  const lastSyncAt = Number(info?.lastSyncAt) || 0;
 
-  let shortLabel = 'Sign in';
+  let shortLabel = 'Local';
   if (state === 'syncing') {
     shortLabel = progTotal > 0 ? `${progDone}/${progTotal}` : 'Syncing';
   } else if (state === 'online') {
-    shortLabel = 'Live';
+    shortLabel = queued > 0 ? `Sync (${queued})` : 'Synced';
   } else if (state === 'connecting') {
     shortLabel = 'Connecting';
   } else if (state === 'offline') {
-    shortLabel = queued > 0 ? `Queued (${queued})` : 'Offline';
+    shortLabel = queued > 0 ? `Offline (${queued})` : 'Offline';
   } else if (state === 'error') {
     shortLabel = 'Retry';
   }
@@ -434,6 +438,13 @@ function updateSyncUI(info = getSyncInfo()) {
     if (lbl) lbl.textContent = shortLabel;
   });
 
+  const chkAuto = $('chkAutoSyncNew');
+  if (chkAuto) chkAuto.checked = info?.autoSyncNewPages !== false;
+  const pendingEl = $('syncPendingBadge');
+  if (pendingEl) pendingEl.textContent = `${queued} pending change${queued === 1 ? '' : 's'}`;
+  const lastAtEl = $('syncLastAt');
+  if (lastAtEl) lastAtEl.textContent = lastSyncAt > 0 ? `Last synced ${formatRelative(lastSyncAt)}` : 'Delta sync ready';
+
   updateAccountUI(info?.user || null);
 
   const banner = $('syncBanner');
@@ -446,7 +457,7 @@ function updateSyncUI(info = getSyncInfo()) {
   if (banner && title && desc) {
     banner.dataset.state = state;
     if (state === 'online') {
-      title.textContent = 'Cloud Sync Live';
+      title.textContent = queued > 0 ? `${queued} new change${queued === 1 ? '' : 's'} ready` : 'Cloud Sync Ready';
       if (lastVerifiedSummary) {
         const localTotal = lastVerifiedSummary.totalImages || 0;
         const remoteTotal = lastVerifiedSummary.remoteImages ?? localTotal;
@@ -455,28 +466,28 @@ function updateSyncUI(info = getSyncInfo()) {
         } else if (lastVerifiedSummary.missing > 0) {
           desc.textContent = `Synced ${localTotal} screenshot${localTotal === 1 ? '' : 's'} · ${lastVerifiedSummary.missing} not uploaded from PC yet.`;
         } else if (remoteTotal === 0 && localTotal === 0) {
-          desc.textContent = 'Connected — waiting for PC to upload your documents & screenshots.';
+          desc.textContent = 'Connected — new pages sync on demand without reloading old files.';
         } else {
-          desc.textContent = `Synced ${localTotal} screenshot${localTotal === 1 ? '' : 's'}. Changes appear live on PC & phone.`;
+          desc.textContent = `${localTotal} screenshot${localTotal === 1 ? '' : 's'} stored locally. Only new & edited pages sync.`;
         }
       } else {
-        desc.textContent = 'Every new screenshot, page & drawing syncs instantly across devices.';
+        desc.textContent = 'Local-first active. No full downloads on reload — only new pages sync.';
       }
     } else if (state === 'syncing') {
-      title.textContent = 'Syncing workspace…';
-      desc.textContent = 'Loading screenshots & pages in parallel.';
+      title.textContent = 'Syncing changes…';
+      desc.textContent = 'Uploading & downloading missing pages only.';
     } else if (state === 'connecting') {
       title.textContent = 'Connecting to Firebase…';
       desc.textContent = error || 'Reconnecting automatically in background.';
     } else if (state === 'offline') {
       title.textContent = queued > 0 ? `Offline · ${queued} change${queued === 1 ? '' : 's'} queued` : 'Offline — saved locally';
-      desc.textContent = error || 'Edits save on this device and upload the instant you are back online.';
+      desc.textContent = error || 'Edits save on this device and wait until you sync.';
     } else if (state === 'error') {
       title.textContent = 'Action needed';
       desc.textContent = error || 'Tap Sync Now to retry.';
     } else {
-      title.textContent = 'Sign in to sync live';
-      desc.textContent = 'Sign in with your authorized Google account to sync everything across PC & phone.';
+      title.textContent = 'Local-first storage active';
+      desc.textContent = 'All pages open instantly from this device. Sign in with Google only when you want cloud backup.';
     }
   }
 
@@ -1000,14 +1011,11 @@ const syncCallbacks = {
   onStateChange: updateSyncUI,
   onAuthChanged: (user) => {
     updateAccountUI(user);
-    if (user) {
-      hideGoogleGate();
-    } else {
-      showGoogleGate();
-    }
+    // Local-first: NEVER force a login gate on startup or sign-out!
+    hideGoogleGate();
   },
   onAuthError: (msg) => {
-    showGoogleGate(msg);
+    showToast(msg || 'Cloud auth error', 'error');
   },
   buildLocalMergePayload,
   getPriorityDocId: () => currentDocId,
@@ -2682,8 +2690,11 @@ function getCanonicalPageLayout(pg) {
 
 function showMobilePageChip(pageNum, total) {
   const chip = $('gpdfPageChip');
-  if (!chip || total <= 0) return;
+  const topCounter = $('topPageCounter');
+  if (total <= 0) return;
   _gpdfActivePageNum = pageNum;
+  if (topCounter) topCounter.textContent = `${pageNum} / ${total}`;
+  if (!chip) return;
   const doc = getCurrentDoc();
   const pg = doc && doc.pages.find((p) => p.id === activePageId);
   const starHtml = pg && pg.starred ? '<span class="chipStar">★</span>' : '';
@@ -2911,6 +2922,7 @@ function openPageNavSheet() {
   const sheet = $('gpdfNavSheet');
   sheet.classList.add('open');
   sheet.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('mobile-sheet-open');
   refreshPageNavSheet();
 }
 
@@ -2919,6 +2931,7 @@ function closePageNavSheet() {
   if (!sheet) return;
   sheet.classList.remove('open');
   sheet.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('mobile-sheet-open');
 }
 
 function setMobilePageImage(pageId, dataUrl) {
@@ -2985,7 +2998,23 @@ function computeElementBounds(el) {
 function computeSmartPageCrop(pg) {
   const { CW, CH, pe } = getCanonicalPageLayout(pg);
   if (mobileFitMode === 'full') {
-    return { CW, CH, pe, srcX: 0, srcY: 0, srcW: CW, srcH: CH, isFullCanvas: true };
+    // Check if there are annotations outside the page bounds; if not, keep balanced symmetric padding so page sits centered!
+    let hasRightInk = false;
+    if (!pg.annotationsHidden && Array.isArray(pg.elements)) {
+      for (let i = 0; i < pg.elements.length; i++) {
+        const b = computeElementBounds(pg.elements[i]);
+        if (b && b.x2 > pe.x2 + 12) { hasRightInk = true; break; }
+      }
+    }
+    if (hasRightInk || pg.blankImage) {
+      return { CW, CH, pe, srcX: 0, srcY: 0, srcW: CW, srcH: CH, isFullCanvas: true };
+    }
+    const symPad = 24;
+    const srcX = Math.max(0, pe.x1 - symPad);
+    const srcY = Math.max(0, pe.y1 - symPad);
+    const srcW = Math.min(CW, pe.x2 + symPad) - srcX;
+    const srcH = Math.min(CH, pe.y2 + symPad) - srcY;
+    return { CW, CH, pe, srcX, srcY, srcW: Math.max(1, srcW), srcH: Math.max(1, srcH), isFullCanvas: false };
   }
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -4505,11 +4534,13 @@ function enterView() {
   const doc = getCurrentDoc();
   if (!doc || doc.pages.length === 0) return showToast('No pages to view', 'error');
   mode = 'view';
-  singlePageIdx = 0;
+  const curIdx = doc.pages.findIndex((p) => p.id === activePageId);
+  singlePageIdx = curIdx >= 0 ? curIdx : 0;
   document.body.classList.add('single-page', 'view-only');
-  $('presentationBadge').textContent = 'View — Laser Only';
+  $('presentationBadge').textContent = 'View — Laser Ready';
   setActiveTool('laser');
   showSinglePage();
+  syncInlineLaserUI();
 }
 
 function exitSinglePage() {
@@ -4524,7 +4555,12 @@ function showSinglePage() {
   const viewports = $$('.pageViewport');
   if (viewports.length === 0) return;
   singlePageIdx = Math.max(0, Math.min(singlePageIdx, viewports.length - 1));
-  viewports.forEach((vp, i) => (vp.style.display = i === singlePageIdx ? 'block' : 'none'));
+  viewports.forEach((vp, i) => (vp.style.display = i === singlePageIdx ? 'flex' : 'none'));
+  const doc = getCurrentDoc();
+  if (doc && doc.pages[singlePageIdx]) {
+    activePageId = doc.pages[singlePageIdx].id;
+    updateTopPageControls();
+  }
   $('singlePageIndicator').textContent = `${singlePageIdx + 1} / ${viewports.length}`;
 }
 
@@ -4787,15 +4823,34 @@ function bindUI() {
   $('btnCloudSignOut').onclick = async () => {
     const ok = await confirmModal({
       title: 'Sign out of Cloud Sync?',
-      message: 'Your saved files stay safely in Firebase. Sign in again anytime with Google.',
+      message: 'Your local files stay right here on this device. Sign in again anytime from Cloud Sync.',
       confirmText: 'Sign Out',
       danger: true,
     });
     if (!ok) return;
     await signOutCloud();
-    showGoogleGate();
-    showToast('Signed out', 'success');
+    hideGoogleGate();
+    showToast('Signed out — local-first mode active', 'success');
   };
+
+  const chkAutoSync = $('chkAutoSyncNew');
+  if (chkAutoSync) {
+    chkAutoSync.onchange = (e) => {
+      setAutoSyncNewPages(!!e.target.checked);
+      showToast(e.target.checked ? 'Auto-sync new pages ON' : 'Manual sync only');
+    };
+  }
+
+  // Mobile Overflow Menu bindings
+  $('mobUploadBtn')?.addEventListener('click', triggerUpload);
+  $('mobBlankBtn')?.addEventListener('click', () => openBlankTemplateModal?.());
+  $('mobRevPackBtn')?.addEventListener('click', () => openRevPackPdfModal?.());
+  $('mobViewBtn')?.addEventListener('click', () => openRevisionViewer(activePageId));
+  $('mobSyncBtn')?.addEventListener('click', openSyncModal);
+  $('mobThemeBtn')?.addEventListener('click', toggleTheme);
+  $('mobCmdBtn')?.addEventListener('click', () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+  });
 
   $('btnVerifySync').onclick = async () => {
     if (!hasActiveCloud()) {

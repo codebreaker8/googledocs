@@ -862,8 +862,8 @@ export async function initJeeEngine(ctx) {
     if (el) el.innerHTML = html;
   };
   setHtml('btnRevPackHome', `${icon('pdfPack', 'ic-sm')}<span>Revision PDF</span>`);
-  setHtml('btnRevPackDoc', `${icon('pdfPack', 'ic-sm')}<span>Revision PDF</span>`);
-  setHtml('btnBlankTemplateDoc', `${icon('grid', 'ic-sm')}<span>Blank Template</span>`);
+  setHtml('btnRevPackDoc', `${icon('pdfPack', 'ic-sm')}<span>Rev PDF</span>`);
+  setHtml('btnBlankTemplateDoc', `${icon('grid', 'ic-sm')}<span>Blank</span>`);
   setHtml('drawLockBtn', icon('drawLock'));
   const curtainTool = document.querySelector('.toolBtn[data-tool="curtain"]');
   if (curtainTool) curtainTool.innerHTML = icon('curtain');

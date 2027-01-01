@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = 'codebreaker-shell-v7';
+const CACHE_VERSION = 'codebreaker-shell-v8';
 const FONT_CACHE = 'codebreaker-fonts-v1';
 const LIB_CACHE = 'codebreaker-libs-v1';
 
