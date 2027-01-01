@@ -1031,9 +1031,19 @@ export class PageInstance {
     }
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
     ctx.lineWidth = 1;
     ctx.strokeRect(pe.x1 + 0.5, pe.y1 + 0.5, w - 1, h - 1);
+    // Whisper-subtle divider inviting rough laser writing in the open right margin
+    if (this.layout.CW - pe.x2 > 110) {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.setLineDash([4, 6]);
+      ctx.beginPath();
+      ctx.moveTo(pe.x2 + 22, pe.y1 + 8);
+      ctx.lineTo(pe.x2 + 22, pe.y2 - 8);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.restore();
   }
 
@@ -1569,6 +1579,22 @@ export class PageInstance {
 
     if (mode === 'view') {
       if (ts.laserMode === 'pointer') return;
+      if (ts.laserMode === 'spotlight') {
+        this.spotlightPos = p;
+        this.renderLaser();
+        return;
+      }
+      if (ts.laserMode === 'persistent') {
+        this.mode = 'laser-persistent';
+        this._activePersistentStroke = {
+          color: ts.laserColor,
+          size: ts.laserSize || 4,
+          points: [{ x: p.x, y: p.y }],
+        };
+        this.persistentLaserStrokes.push(this._activePersistentStroke);
+        this.renderLaser();
+        return;
+      }
       this.mode = 'laser';
       this.laserPoints = [{ x: p.x, y: p.y, t: performance.now() }];
       this.startLaserAnim();

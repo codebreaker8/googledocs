@@ -72,18 +72,10 @@ import {
   onDocumentChanged,
   onToolOrModeChanged,
   onScreenChanged,
-  toggleZenMode,
-  toggleSplitWorkspace,
-  closeSplitWorkspace,
   toggleViewLayout,
   togglePalmRejection,
   toggleAllClozeTapes,
-  toggleScratchpad,
-  toggleToolsDock,
-  togglePageTimer,
-  openSrsDeck,
-  togglePageInfoDrawer,
-  updateZenMiniPill,
+  syncInlineLaserUI,
 } from './study-suite.js';
 
 if (window.pdfjsLib) {
@@ -179,7 +171,7 @@ function isMobileReaderViewport() {
 }
 
 const toolState = {
-  tool: 'select',
+  tool: 'pan',
   color: '#ff6b6b',
   fillColor: '#3b82f6',
   fill: false,
@@ -240,14 +232,18 @@ function showSaveStatus(label, state = '') {
 
 function renderStaticIcons() {
   const themeIcon = app.theme === 'dark' ? icon('sun') : icon('moon');
-  ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((id) => {
+  ['homeThemeBtn', 'folderThemeBtn'].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = themeIcon;
   });
-  ['homeShortcutsBtn', 'folderShortcutsBtn', 'docShortcutsBtn'].forEach((id) => {
+  const docThemeBtn = $('docThemeBtn');
+  if (docThemeBtn) docThemeBtn.innerHTML = `${themeIcon}<span>Theme Studio</span>`;
+  ['homeShortcutsBtn', 'folderShortcutsBtn'].forEach((id) => {
     const el = $(id);
     if (el) el.innerHTML = icon('keyboard');
   });
+  const docShortcutsBtn = $('docShortcutsBtn');
+  if (docShortcutsBtn) docShortcutsBtn.innerHTML = `${icon('keyboard', 'ic-sm')}<span>Keyboard Shortcuts</span>`;
   $('searchIconSlot').innerHTML = icon('search', 'ic-sm');
   $('btnExportBackup').innerHTML = `${icon('download', 'ic-sm')}<span>Export</span>`;
   $('btnImportBackup').innerHTML = `${icon('upload', 'ic-sm')}<span>Import</span>`;
@@ -260,10 +256,11 @@ function renderStaticIcons() {
   $('zoomInBtn').innerHTML = icon('plus', 'ic-sm');
   $('zoomResetBtn').innerHTML = icon('reset', 'ic-sm');
   $('zoomLockBtn').innerHTML = icon('unlock', 'ic-sm');
-  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span class="only-desktop">Upload</span>`;
-  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span class="only-desktop">PDF</span>`;
+  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span>Upload PDF / Image</span>`;
+  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>Export PDF</span>`;
   updateFitModeUI();
-  $('toolbarToggle').innerHTML = icon('sliders', 'ic-sm');
+  const tbTog = $('toolbarToggle');
+  if (tbTog) tbTog.innerHTML = icon('sliders', 'ic-sm');
   $('btnPresent').innerHTML = `${icon('play', 'ic-sm')}<span>Present</span>`;
   $('btnViewMode').innerHTML = `${icon('eye', 'ic-sm')}<span>View</span>`;
   $('sidebarToggle').innerHTML = icon('sidebar');
@@ -1142,9 +1139,9 @@ function setActiveTool(n) {
 }
 
 function returnToDefault() {
-  if (toolState.tool === 'select' || toolState.tool === 'pan') return;
+  if (toolState.tool === 'select' || toolState.tool === 'pan' || toolState.tool === 'laser') return;
   if (toolState.locked) return;
-  setActiveTool(isMobileReaderViewport() ? 'pan' : 'select');
+  setActiveTool('pan');
 }
 
 function updateCursor() {
@@ -2050,7 +2047,9 @@ function bindRevisionViewerEvents() {
 }
 
 function updateLaserBar() {
-  $('laserOptionsBar').classList.toggle('show', toolState.tool === 'laser' || mode === 'view');
+  const legacyBar = $('laserOptionsBar');
+  if (legacyBar) legacyBar.classList.toggle('show', toolState.tool === 'laser' || mode === 'view');
+  syncInlineLaserUI();
   onToolOrModeChanged();
 }
 
@@ -2090,6 +2089,7 @@ async function clearActive() {
 
 function toggleToolbar() {
   const bar = $('toolbarBar');
+  if (!bar) return;
   const hidden = bar.classList.toggle('hidden');
   document.body.classList.toggle('toolbar-hidden', hidden);
 }
@@ -2604,7 +2604,7 @@ async function openDocument(id) {
     updateFitModeUI();
     setActiveTool('pan');
   } else if (!toolState.locked) {
-    setActiveTool('select');
+    setActiveTool('pan');
   } else {
     updateCursor();
   }
@@ -2652,7 +2652,6 @@ async function openDocPage(docId, pageIdx = 0) {
       vp.classList.add('pagePulseHighlight');
       setTimeout(() => vp.classList.remove('pagePulseHighlight'), 1700);
     }
-    updateZenMiniPill();
   });
 }
 
@@ -4517,7 +4516,7 @@ function exitSinglePage() {
   mode = 'edit';
   document.body.classList.remove('single-page', 'view-only');
   $$('.pageViewport').forEach((vp) => (vp.style.display = 'block'));
-  setActiveTool(isMobileReaderViewport() ? 'pan' : 'select');
+  setActiveTool('pan');
   updateLaserBar();
 }
 
@@ -5115,8 +5114,7 @@ function bindUI() {
     if ($('dialogModal').classList.contains('open')) return;
     if (
       $('obsidianPaletteModal')?.classList.contains('open') ||
-      $('themeStudioModal')?.classList.contains('open') ||
-      $('srsDeckModal')?.classList.contains('open')
+      $('themeStudioModal')?.classList.contains('open')
     ) {
       return;
     }
@@ -5233,7 +5231,7 @@ function bindUI() {
     }
     if (k === 'z') { toggleZoomLock(); return; }
     if (k === 'c') { $('lockBtn').click(); return; }
-    if (k === 'x' || k === 's') return; // Handled by study-suite.js (Cloze Tape / Rough Scratchpad)
+    if (k === 'x') return; // Handled by study-suite.js (Cloze Tape)
     const toolKeys = { v: 'select', g: 'pan', p: 'pen', h: 'highlighter', e: 'eraser', k: 'laser', r: 'rect', l: 'line', a: 'arrow', t: 'text', n: 'sticky' };
     if (toolKeys[k] && mode === 'edit' && !e.shiftKey && !e.altKey) setActiveTool(toolKeys[k]);
   });
@@ -5436,30 +5434,27 @@ function bindUI() {
 
   await initObsidianTools({
     getCurrentDoc,
-    getActivePageId: () => activePageId,
     getFolders: () => app.folders,
     getDocuments: () => app.documents,
     getThemes: () => THEMES,
     openDocument,
-    openDocPage,
     openFolder,
     newDocument: () => newDocument(currentFolderId || null),
     newFolder,
     openThemeStudio: openThemeStudioModal,
     openRevPackPdf: openRevPackPdfModal,
-    toggleZenMode,
-    toggleSplitWorkspace,
     toggleViewLayout,
     togglePalmRejection,
-    toggleToolsDock,
-    togglePageTimer,
     selectClozeTool: () => setActiveTool('curtain'),
     toggleAllClozeTapes,
     clearOverlayLaser: clearActiveLaserWithToast,
-    toggleScratchpad,
-    openSrsDeck,
-    togglePageInfoDrawer,
-    pushPageMeta,
+    setLaserMode: (lm) => {
+      toolState.laserMode = lm === 'persistent' ? 'persistent' : 'trail';
+      persistToolState();
+      setActiveTool('laser');
+      syncInlineLaserUI();
+      showToast(toolState.laserMode === 'persistent' ? 'Laser: Hold (clears on page turn)' : 'Laser: Fade');
+    },
     applyTheme: (id) => {
       app.theme = applyThemeById(id, { persist: true, notify: true });
     },
@@ -5467,7 +5462,6 @@ function bindUI() {
 
   initStudySuite({
     getCurrentDoc,
-    getDocuments: () => app.documents,
     getActivePageId: () => activePageId,
     setActivePageId: (pid, opts = {}) => {
       activePageId = pid;
@@ -5480,11 +5474,8 @@ function bindUI() {
     isViewerOpen: () => _rvOpen,
     persistToolState,
     selectTool: setActiveTool,
-    applyZoom,
     nextSinglePage,
     prevSinglePage,
-    openDocPage,
-    pushPageMeta,
   });
 
   // Start Firebase Google Auth & instant Realtime Database sync

@@ -5314,30 +5314,214 @@ body.zen-reader .docScroll {
    ===================================================================== */
 
 #screenDoc {
+  --topbar-h: 44px;
   --toolbar-h: 0px;
 }
 
-#topBar.cleanTopBar {
+/* Invisible hover wake strip at very top edge on desktop */
+.topBarWakeZone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 16px;
+  z-index: 62;
+  pointer-events: auto;
+}
+
+/* Single Slim Drawboard-Style Auto-Hiding Top Bar */
+#topBar.dbTopBar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-h);
+  padding: 0 10px;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  height: var(--topbar-h);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border-bottom: 1px solid var(--border);
-  z-index: 60;
+  justify-content: space-between;
+  gap: 8px;
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  z-index: 65;
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease,
+              background-color 220ms var(--ease), border-color 220ms var(--ease);
+}
+
+body.topbar-autohide #topBar.dbTopBar {
+  transform: translateY(calc(-100% - 2px));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dbZoneLeft {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.dbZoneLeft .docTitleBtn {
+  max-width: 240px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.dbZoneLeft .docTitleBtn:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+/* Exactly 6 Core Tools — calm, borderless, Drawboard-clean */
+.dbToolsCenter {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  padding: 3px 5px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+}
+
+.dbToolsCenter .toolBtn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, var(--text-dim));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.dbToolsCenter .toolBtn:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+.dbToolsCenter .toolBtn.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--accent);
+}
+.dbToolsCenter .toolBtn.ephemeral.active {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.38);
+  color: #f87171;
+}
+
+/* Inline Fade / Hold Laser Control (appears ONLY when Laser or View Mode is active) */
+.inlineLaserCtrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 2px;
+  padding: 2px 6px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-elevated, var(--surface)) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+}
+.inlineLaserCtrl[hidden] {
+  display: none !important;
+}
+.ilModeBtn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: background 130ms ease, color 130ms ease;
+}
+.ilModeBtn:hover {
+  color: var(--text);
+}
+.ilModeBtn.active {
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
+}
+.ilSep {
+  width: 1px;
+  height: 14px;
+  background: var(--border);
+  margin: 0 2px;
+}
+.ilColorDot {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: transform 130ms ease, opacity 130ms ease, border-color 130ms ease;
+}
+.ilColorDot:hover {
+  opacity: 1;
+  transform: scale(1.12);
+}
+.ilColorDot.active {
+  opacity: 1;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45);
+  transform: scale(1.14);
+}
+
+.dbZoneRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.dbZoneRight .btn-icon {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: 8px;
+}
+
+.dbViewBtn {
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .topPageCounter {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 4px 8px;
+  padding: 3px 7px;
   border-radius: 7px;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
   color: var(--text-dim);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .topStarBtn {
@@ -5351,67 +5535,174 @@ body.zen-reader .docScroll {
   transform: scale(0.9);
 }
 
-.cleanTopActions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.topToolsBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  border: 1px solid transparent;
-}
-.topToolsBtn.active {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--accent);
-}
-
-#btnPalmReject.active,
-#btnPageTimer.active,
-#btnScratchpad.active,
-#btnSplitWorkspace.active,
 #btnDocMoreMenu.active {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
 }
 
-/* Overflow Menu Popover */
+/* Pure Aesthetic View Mode: hide non-laser edit buttons, keep Laser ready */
+body.view-only .dbToolsCenter .toolBtn:not([data-tool="laser"]),
+body.view-only #btnUndo,
+body.view-only #btnRedo,
+body.view-only #btnViewMode {
+  display: none;
+}
+
+/* Full-bleed spacious screenshot canvas stage */
+#screenDoc .docScroll {
+  padding-top: calc(var(--topbar-h) + 16px);
+  padding-bottom: 48px;
+  min-height: 100dvh;
+}
+body.single-page #screenDoc .docScroll {
+  padding-top: calc(var(--topbar-h) + 12px);
+  padding-bottom: 24px;
+  align-items: center;
+}
+body.view-only #presentationBadge {
+  opacity: 0.48;
+  font-size: 11px;
+  padding: 4px 10px;
+}
+
+/* Quiet Overflow Menu (#docMorePopover) */
 .docMorePopover {
   position: fixed;
   top: calc(var(--topbar-h) + 6px);
   right: 10px;
-  width: 248px;
+  width: 262px;
   max-height: calc(100dvh - var(--topbar-h) - 24px);
   overflow-y: auto;
-  padding: 8px;
+  padding: 9px;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
   border: 1px solid var(--border);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.46);
   z-index: 120;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .docMorePopover[hidden] {
   display: none !important;
 }
+
+.dmpLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  padding: 2px 6px 4px;
+}
+
+.dmpToolGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding-bottom: 6px;
+}
+
+.dmpToolTile {
+  height: 36px;
+  width: 100%;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.dmpToolTile:hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.dmpToolTile.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  color: var(--accent);
+}
+.dmpToolTile.textGlyph {
+  font-size: 14px;
+  font-weight: 700;
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.dmpStyleRow,
+.dmpStickyRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+}
+.dmpMiniLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.dmpMiniIcon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.dmpMiniIcon:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.dmpMiniIcon.active,
+.dmpMiniIcon.locked {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  color: var(--accent);
+}
+.dmpStyleRow .toolSelect,
+.dmpStickyRow .toolSelect {
+  height: 28px;
+  font-size: 11.5px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.dmpStickyRow .toolSelect {
+  margin-left: auto;
+}
+.dmpInlineDanger {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  background: rgba(239, 68, 68, 0.08);
+  color: #f87171;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dmpInlineDanger:hover {
+  background: rgba(239, 68, 68, 0.18);
+}
+
 .dmpRow.dmpZoomRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 4px 4px 6px;
+  padding: 4px 4px 5px;
 }
 .dmpRow.dmpZoomRow button {
   width: 30px;
@@ -5440,12 +5731,12 @@ body.zen-reader .docScroll {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-radius: 9px;
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -5464,50 +5755,11 @@ body.zen-reader .docScroll {
   margin: 4px 6px;
 }
 
-/* Collapsible Auto-Hiding Floating Tool Dock */
-#toolbarBar.floatingToolDock {
-  position: fixed;
-  left: 50%;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  top: auto;
-  right: auto;
-  transform: translateX(-50%) translateY(0);
-  width: auto;
-  max-width: calc(100vw - 24px);
-  height: auto;
-  min-height: 48px;
-  padding: 6px 10px;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid color-mix(in srgb, var(--border) 95%, #fff 6%);
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.44);
-  z-index: 80;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
-}
-#toolbarBar.floatingToolDock::-webkit-scrollbar {
-  display: none;
-}
-body.tools-dock-collapsed #toolbarBar.floatingToolDock,
-body.zen-reader #toolbarBar.floatingToolDock,
-body.toolbar-hidden #toolbarBar.floatingToolDock {
-  transform: translateX(-50%) translateY(calc(100% + 28px));
-  opacity: 0;
-  pointer-events: none;
-}
-
 .stickyThemeDots {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 4px;
+  gap: 5px;
+  padding: 0 2px;
 }
 .stDockDot {
   width: 14px;
@@ -5637,243 +5889,39 @@ body.toolbar-hidden #toolbarBar.floatingToolDock {
   line-height: 1.42;
 }
 
-/* Per-Page Note / Split Note Pane */
-.pnModeSeg {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-  gap: 2px;
-}
-.pnModeBtn {
-  border: none;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.pnModeBtn.active {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-}
-.pnSymBar {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.pnSymBar::-webkit-scrollbar { display: none; }
-.pnSymBar button {
-  min-width: 28px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.pnSymBar button:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.pageNoteBody {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-.pageNoteBody.mode-edit { grid-template-columns: 1fr; }
-.pageNoteBody.mode-edit .pageNotePreview { display: none; }
-.pageNoteBody.mode-preview { grid-template-columns: 1fr; }
-.pageNoteBody.mode-preview .pageNoteTextarea { display: none; }
-
-.pageNoteTextarea {
-  width: 100%;
-  height: 100%;
-  border: none;
-  outline: none;
-  resize: none;
-  background: var(--bg);
-  color: var(--text);
-  padding: 14px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
-  line-height: 1.55;
-  border-right: 1px solid var(--border);
-}
-.pageNoteBody.mode-edit .pageNoteTextarea { border-right: none; }
-.pageNotePreview {
-  height: 100%;
-  overflow-y: auto;
-  padding: 14px 16px;
-  color: var(--text);
-  font-size: 13.5px;
-  line-height: 1.62;
-}
-.pnStatusBar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 5px 12px;
-  font-size: 11px;
-  color: var(--text-dim);
-  border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
-}
-
-/* Per-Page Question Timer Corner Pill */
-.pageTimerPill {
-  position: fixed;
-  top: calc(var(--topbar-h) + 12px);
-  right: 14px;
-  z-index: 75;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--border);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
-  color: var(--text);
-}
-.pageTimerPill[hidden] { display: none !important; }
-.pageTimerPill.is-running {
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-}
-.pageTimerPill.is-done {
-  border-color: #ef4444;
-  background: rgba(127, 29, 29, 0.85);
-  color: #fecaca;
-}
-.ptChip {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  padding: 2px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-  color: var(--text);
-  cursor: pointer;
-}
-.ptDisplay {
-  font-size: 13px;
-  font-weight: 700;
-  min-width: 44px;
-  text-align: center;
-}
-.ptPreset {
-  font-size: 11px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
-  padding: 2px 3px;
-}
-.ptAct {
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  border: none;
-  background: color-mix(in srgb, var(--text) 9%, transparent);
-  color: var(--text);
-  font-size: 11px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-.ptAct:hover {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-/* Right-Side Slide-Out Rough Sheet (Eduniti Dark Dotted) */
-aside#roughScratchpad.roughSheetDrawer {
-  position: fixed;
-  top: var(--topbar-h);
-  right: 0;
-  bottom: 0;
-  left: auto;
-  width: min(440px, 92vw);
-  height: auto;
-  z-index: 95;
-  display: flex;
-  flex-direction: column;
-  background: #090c12;
-  border-left: 1px solid #1e293b;
-  box-shadow: -18px 0 44px rgba(0, 0, 0, 0.52);
-  transform: translateX(100%);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  border-radius: 0;
-}
-aside#roughScratchpad.roughSheetDrawer.open {
-  transform: translateX(0);
-}
-.roughSheetDrawer .scratchpadHeader {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  background: #0d111a;
-  border-bottom: 1px solid #1e293b;
-  color: #e2e8f0;
-  cursor: default;
-}
-.roughSheetDrawer .scratchpadHeader strong {
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-.roughSheetDrawer #btnPadEraser.active {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #ffffff;
-}
-.roughSheetCanvasWrap {
-  flex: 1;
-  min-height: 0;
-  position: relative;
-  background-color: #090c12;
-  background-image: radial-gradient(rgba(148, 163, 184, 0.28) 1px, transparent 1px);
-  background-size: 22px 22px;
-  touch-action: none;
-}
-.roughSheetCanvasWrap #scratchpadCanvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-  touch-action: none;
-  cursor: crosshair;
-}
-
-@media (max-width: 768px) {
-  .pageNoteBody {
-    grid-template-columns: 1fr;
+/* Mobile Adaptive Refinements (Combined Scroll / Flip, ≥44px touch targets) */
+@media (max-width: 900px) {
+  .topBarWakeZone {
+    display: none;
   }
-  .pageNoteTextarea {
-    border-right: none;
-    border-bottom: 1px solid var(--border);
+  .dbZoneLeft .docTitleBtn {
+    max-width: 44vw;
   }
-  #toolbarBar.floatingToolDock {
-    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-    max-width: calc(100vw - 14px);
-    padding: 5px 8px;
+  #screenDoc .docScroll {
+    padding-top: calc(var(--topbar-h) + 8px);
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
   }
-  .pageTimerPill {
-    top: calc(var(--topbar-h) + 8px);
-    right: 8px;
+  .mtpGrid button {
+    min-height: 44px;
+    font-size: 12.5px;
+  }
+  .gpdfDock {
+    padding: 4px 6px;
+  }
+  .gpdfDockBtn {
+    min-height: 40px;
+    min-width: 40px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  #topBar.dbTopBar,
+  .dbToolsCenter .toolBtn,
+  .ilModeBtn,
+  .ilColorDot,
+  .pageViewport {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+

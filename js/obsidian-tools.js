@@ -1,14 +1,10 @@
 'use strict';
 
 import { icon } from './icons.js';
-import { putPageMeta } from './storage.js';
 
 let _ctx = null;
 let _palItems = [];
 let _palIdx = 0;
-let _pageNoteMode = 'split'; // 'edit' | 'split' | 'preview'
-let _pageNoteSaveTimer = null;
-let _boundPageKey = '';
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -43,236 +39,6 @@ function fuzzyScore(text, query) {
   return qi === q.length ? score : 0;
 }
 
-// ---------- Safe Markdown + Cached KaTeX Renderer for Per-Page Notes ----------
-
-function renderLatex(tex, displayMode = false) {
-  const clean = String(tex || '').trim();
-  if (!clean) return '';
-  if (window.katex && typeof window.katex.renderToString === 'function') {
-    try {
-      return window.katex.renderToString(clean, {
-        displayMode,
-        throwOnError: false,
-        strict: false,
-      });
-    } catch (_) {}
-  }
-  return displayMode
-    ? `<pre class="obsMathFallback">${escapeHtml(clean)}</pre>`
-    : `<code class="obsMathFallback">$${escapeHtml(clean)}$</code>`;
-}
-
-function renderInlineMarkdown(raw) {
-  const mathSlots = [];
-  const withPlaceholders = String(raw || '').replace(/(?<!\$)\$(?!\$)([^\n$]+?)(?<!\$)\$(?!\$)/g, (_m, tex) => {
-    const idx = mathSlots.push(renderLatex(tex, false)) - 1;
-    return `\u0000MATH${idx}\u0000`;
-  });
-
-  let s = escapeHtml(withPlaceholders);
-  s = s.replace(/`([^`]+)`/g, '<code class="obsInlineCode">$1</code>');
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-  s = s.replace(/==([^=]+)==/g, '<mark class="obsMark">$1</mark>');
-  s = s.replace(/\u0000MATH(\d+)\u0000/g, (_m, i) => mathSlots[Number(i)] || '');
-  return s;
-}
-
-export function renderPageNoteMarkdown(md) {
-  const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
-  if (lines.length === 1 && !lines[0].trim()) {
-    return '<div class="pnEmptyPreview">Write key formulas, concepts, or shortcuts for this page…</div>';
-  }
-  const out = [];
-  let inList = false;
-  let inMath = false;
-  let mathBuf = [];
-
-  const closeList = () => {
-    if (inList) { out.push('</ul>'); inList = false; }
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.trim().startsWith('$$')) {
-      closeList();
-      if (inMath) {
-        out.push(`<div class="obsMathBlock">${renderLatex(mathBuf.join('\n'), true)}</div>`);
-        mathBuf = [];
-        inMath = false;
-      } else {
-        const single = line.trim().match(/^\$\$(.+)\$\$$/);
-        if (single) {
-          out.push(`<div class="obsMathBlock">${renderLatex(single[1], true)}</div>`);
-        } else {
-          inMath = true;
-        }
-      }
-      continue;
-    }
-    if (inMath) { mathBuf.push(line); continue; }
-
-    const h = line.match(/^(#{1,3})\s+(.*)$/);
-    if (h) {
-      closeList();
-      const lvl = h[1].length;
-      out.push(`<h${lvl}>${renderInlineMarkdown(h[2])}</h${lvl}>`);
-      continue;
-    }
-
-    const chk = line.match(/^\s*[-*]\s+\[([ xX])\]\s+(.*)$/);
-    if (chk) {
-      if (!inList) { out.push('<ul class="obsList">'); inList = true; }
-      const checked = chk[1].toLowerCase() === 'x';
-      out.push(`<li class="obsTask${checked ? ' done' : ''}"><span class="obsTaskBox">${checked ? '☑' : '☐'}</span><span>${renderInlineMarkdown(chk[2])}</span></li>`);
-      continue;
-    }
-
-    const li = line.match(/^\s*[-*]\s+(.*)$/);
-    if (li) {
-      if (!inList) { out.push('<ul class="obsList">'); inList = true; }
-      out.push(`<li>${renderInlineMarkdown(li[1])}</li>`);
-      continue;
-    }
-
-    const bq = line.match(/^>\s?(.*)$/);
-    if (bq) {
-      closeList();
-      out.push(`<blockquote class="obsCallout">${renderInlineMarkdown(bq[1])}</blockquote>`);
-      continue;
-    }
-
-    if (!line.trim()) {
-      closeList();
-      continue;
-    }
-
-    closeList();
-    out.push(`<p>${renderInlineMarkdown(line)}</p>`);
-  }
-  closeList();
-  if (inMath && mathBuf.length) {
-    out.push(`<div class="obsMathBlock">${renderLatex(mathBuf.join('\n'), true)}</div>`);
-  }
-  return out.join('\n');
-}
-
-// ---------- Per-Page Note & Split Note Controller ----------
-
-export function getActivePageNoteState() {
-  const doc = _ctx?.getCurrentDoc?.();
-  const pid = _ctx?.getActivePageId?.();
-  if (!doc || !pid) return null;
-  const idx = (doc.pages || []).findIndex((p) => p.id === pid);
-  if (idx < 0) return null;
-  return { doc, pg: doc.pages[idx], pageNum: idx + 1 };
-}
-
-export function loadActivePageNote() {
-  const titleEl = document.getElementById('pageNoteTitle');
-  const ta = document.getElementById('pageNoteTextarea');
-  const prev = document.getElementById('pageNotePreview');
-  const hint = document.getElementById('pageNoteSaveHint');
-  const st = getActivePageNoteState();
-  if (!ta || !prev) return;
-
-  if (!st) {
-    _boundPageKey = '';
-    if (titleEl) titleEl.textContent = 'Page Note';
-    ta.value = '';
-    ta.disabled = true;
-    prev.innerHTML = '<div class="pnEmptyPreview">Open a document page to take notes.</div>';
-    if (hint) hint.textContent = '';
-    return;
-  }
-
-  _boundPageKey = `${st.doc.id}::${st.pg.id}`;
-  if (titleEl) titleEl.textContent = `${st.doc.name || 'Doc'} · Page ${st.pageNum}`;
-  ta.disabled = false;
-  ta.value = st.pg.note || '';
-  prev.innerHTML = renderPageNoteMarkdown(ta.value);
-  if (hint) hint.textContent = 'Synced per page';
-}
-
-function scheduleSavePageNote() {
-  const ta = document.getElementById('pageNoteTextarea');
-  const hint = document.getElementById('pageNoteSaveHint');
-  const st = getActivePageNoteState();
-  if (!ta || !st) return;
-
-  const key = `${st.doc.id}::${st.pg.id}`;
-  if (key !== _boundPageKey) return;
-
-  st.pg.note = ta.value;
-  st.pg.updatedAt = Date.now();
-  if (hint) hint.textContent = 'Saving…';
-
-  clearTimeout(_pageNoteSaveTimer);
-  _pageNoteSaveTimer = setTimeout(() => {
-    putPageMeta(st.doc.id, st.pg).catch(() => {});
-    _ctx?.pushPageMeta?.(st.doc.id, st.pg);
-    if (hint) hint.textContent = 'Saved';
-  }, 350);
-}
-
-function setPageNoteMode(mode) {
-  _pageNoteMode = ['edit', 'split', 'preview'].includes(mode) ? mode : 'split';
-  const body = document.getElementById('pageNoteBody');
-  if (body) {
-    body.classList.remove('mode-edit', 'mode-split', 'mode-preview');
-    body.classList.add(`mode-${_pageNoteMode}`);
-  }
-  document.querySelectorAll('#splitNotePane .pnModeBtn').forEach((b) => {
-    b.classList.toggle('active', b.dataset.pnmode === _pageNoteMode);
-  });
-}
-
-function insertSymbolOrFormat(token) {
-  const ta = document.getElementById('pageNoteTextarea');
-  if (!ta || ta.disabled) return;
-  const s = ta.selectionStart ?? ta.value.length;
-  const e = ta.selectionEnd ?? ta.value.length;
-  const sel = ta.value.slice(s, e);
-  if (token === 'bold') {
-    ta.setRangeText(sel ? `**${sel}**` : '**bold**', s, e, 'end');
-  } else if (token === 'math') {
-    ta.setRangeText(sel ? `$${sel}$` : '$x^2$', s, e, 'end');
-  } else if (token === 'check') {
-    ta.setRangeText(`\n- [ ] ${sel}`, s, e, 'end');
-  } else {
-    ta.setRangeText(token, s, e, 'end');
-  }
-  ta.focus();
-  const prev = document.getElementById('pageNotePreview');
-  if (prev) prev.innerHTML = renderPageNoteMarkdown(ta.value);
-  scheduleSavePageNote();
-}
-
-function bindPageNoteEditor() {
-  const ta = document.getElementById('pageNoteTextarea');
-  const prev = document.getElementById('pageNotePreview');
-  if (ta) {
-    ta.addEventListener('input', () => {
-      if (prev) prev.innerHTML = renderPageNoteMarkdown(ta.value);
-      scheduleSavePageNote();
-    });
-    ta.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        insertSymbolOrFormat('bold');
-      }
-    });
-  }
-  document.querySelectorAll('#splitNotePane .pnModeBtn').forEach((b) => {
-    b.addEventListener('click', () => setPageNoteMode(b.dataset.pnmode));
-  });
-  document.querySelectorAll('#splitNotePane [data-pnsym]').forEach((b) => {
-    b.addEventListener('pointerdown', (e) => e.preventDefault());
-    b.addEventListener('click', () => insertSymbolOrFormat(b.dataset.pnsym));
-  });
-  setPageNoteMode(_pageNoteMode);
-}
-
 // ---------- Command Palette (Ctrl + K) ----------
 
 function buildPaletteItems(query) {
@@ -292,33 +58,25 @@ function buildPaletteItems(query) {
     closeCommandPalette();
     _ctx?.newFolder?.();
   });
-  addAction('Commands', 'Toggle Page Note / Split Note', 'Side-by-side per-page notes (55/45)', 'Ctrl+\\', 'splitPane', () => {
+  addAction('Commands', 'Laser Pointer (Fade)', 'Temporary fading laser stroke', 'K', 'laser', () => {
     closeCommandPalette();
-    _ctx?.toggleSplitWorkspace?.();
+    _ctx?.setLaserMode?.('trail');
   });
-  addAction('Commands', 'Toggle Slide-Out Rough Sheet', 'Eduniti dark dotted scratchpad', 'S', 'roughSheet', () => {
+  addAction('Commands', 'Laser Pointer (Hold)', 'Write rough work on side margin; clears on page turn', '', 'laser', () => {
     closeCommandPalette();
-    _ctx?.toggleScratchpad?.();
+    _ctx?.setLaserMode?.('persistent');
   });
-  addAction('Commands', 'Toggle Question Timer', 'Per-page stopwatch / countdown pill', 'Alt+T', 'timer', () => {
+  addAction('Commands', 'Clear Laser', 'Wipe overlay laser strokes on current page', 'Shift+K', 'laser', () => {
     closeCommandPalette();
-    _ctx?.togglePageTimer?.();
-  });
-  addAction('Commands', 'Toggle Floating Tools Dock', 'Show or hide drawing tools', '', 'tools', () => {
-    closeCommandPalette();
-    _ctx?.toggleToolsDock?.();
-  });
-  addAction('Commands', 'Toggle Stylus Lock (Palm Rejection)', 'Ignore finger drawing, keep 2-finger pinch/pan', '', 'stylus', () => {
-    closeCommandPalette();
-    _ctx?.togglePalmRejection?.();
-  });
-  addAction('Commands', 'Toggle Zen Reader Mode', 'Distraction-free full reading view', 'Alt+R', 'zen', () => {
-    closeCommandPalette();
-    _ctx?.toggleZenMode?.();
+    _ctx?.clearOverlayLaser?.();
   });
   addAction('Commands', 'Toggle Flip / Scroll Layout', 'Switch Single-Page Flip vs Continuous Scroll', '', 'scrollView', () => {
     closeCommandPalette();
     _ctx?.toggleViewLayout?.();
+  });
+  addAction('Commands', 'Toggle Stylus Lock (Palm Rejection)', 'Ignore finger drawing, keep 2-finger pinch/pan', '', 'stylus', () => {
+    closeCommandPalette();
+    _ctx?.togglePalmRejection?.();
   });
   addAction('Commands', 'Cloze Tape (Solution Mask)', 'Draw labeled hide/reveal tapes on page', 'X', 'curtain', () => {
     closeCommandPalette();
@@ -327,10 +85,6 @@ function buildPaletteItems(query) {
   addAction('Commands', 'Reveal / Hide All Cloze Tapes', 'Toggle all tapes on current page', '', 'eye', () => {
     closeCommandPalette();
     _ctx?.toggleAllClozeTapes?.();
-  });
-  addAction('Commands', 'Clear Persistent Laser', 'Wipe overlay laser strokes on current page', 'Shift+K', 'laser', () => {
-    closeCommandPalette();
-    _ctx?.clearOverlayLaser?.();
   });
   addAction('Commands', 'Revision Pack PDF Export', 'Export Starred or All Pages to PDF', '', 'pdfPack', () => {
     closeCommandPalette();
@@ -451,7 +205,8 @@ export async function initObsidianTools(ctx) {
   ['homeCmdBtn', 'folderCmdBtn', 'docCmdBtn'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
-      el.innerHTML = icon('command');
+      const isMenuItem = el.classList.contains('dmpItem');
+      el.innerHTML = isMenuItem ? `${icon('command', 'ic-sm')}<span>Command Palette</span>` : icon('command');
       el.addEventListener('click', toggleCommandPalette);
     }
   });
@@ -490,8 +245,6 @@ export async function initObsidianTools(ctx) {
       _palItems[_palIdx].run();
     }
   });
-
-  bindPageNoteEditor();
 
   document.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {

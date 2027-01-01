@@ -54,7 +54,6 @@
         <div id="homeStatsMeta" class="dashMeta">Loading workspace…</div>
       </div>
       <div class="dashActions">
-        <button id="btnSrsDeckHome" type="button" title="Opt-in Starred Revision Deck"></button>
         <button id="btnRevPackHome" type="button" title="Export Starred / All Pages Revision PDF Pack"></button>
         <button id="btnExportBackup" type="button"></button>
         <button id="btnImportBackup" type="button"></button>
@@ -120,109 +119,66 @@
 
 <!-- DOCUMENT EDITOR SCREEN -->
 <div id="screenDoc" class="screen">
-  <div id="topBar" class="cleanTopBar">
-    <button id="docBackBtn" class="btn-ghost btn-icon" type="button" title="Back"></button>
-    <button id="docTitle" class="docTitleBtn" type="button" title="Click to rename document">Document</button>
-    <span id="topPageCounter" class="topPageCounter mono" title="Current page">1 / 1</span>
-    <button id="topStarBtn" class="btn-ghost btn-icon topStarBtn" type="button" title="Star this page" aria-label="Star this page"></button>
-    <div class="topSpacer"></div>
-    <span id="saveStatus"></span>
-    <div class="topActions cleanTopActions">
-      <button id="btnUndo" class="btn-ghost btn-icon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
-      <button id="btnRedo" class="btn-ghost btn-icon" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
-      <button id="btnToolsDockToggle" class="btn-ghost topToolsBtn" type="button" title="Show / Hide Drawing Tools" aria-label="Tools" aria-pressed="true"></button>
-      <div class="topSep only-desktop"></div>
-      <button id="btnPalmReject" class="btn-ghost btn-icon" type="button" title="Stylus Lock (Palm Rejection — ignore touch drawing)" aria-label="Stylus Lock" aria-pressed="false"></button>
-      <button id="btnPageTimer" class="btn-ghost btn-icon" type="button" title="Question Timer (Alt+T)" aria-label="Question Timer" aria-pressed="false"></button>
-      <button id="btnScratchpad" class="btn-ghost btn-icon" type="button" title="Slide-Out Rough Sheet (S)" aria-label="Rough Sheet" aria-pressed="false"></button>
-      <button id="btnSplitWorkspace" class="btn-ghost btn-icon" type="button" title="Page Note / Split Note (Ctrl+\)" aria-label="Split Note" aria-pressed="false"></button>
-      <button id="btnDocMoreMenu" class="btn-ghost btn-icon" type="button" title="More options" aria-label="More options" aria-expanded="false"></button>
-    </div>
-  </div>
+  <div id="topBarWakeZone" class="topBarWakeZone" aria-hidden="true"></div>
 
-  <!-- Clean Overflow Menu for Secondary Doc Controls -->
-  <div id="docMorePopover" class="docMorePopover" hidden role="menu" aria-label="Document options">
-    <div class="dmpRow dmpZoomRow">
-      <button id="zoomOutBtn" type="button" title="Zoom out (Ctrl -)"></button>
-      <span id="zoomLevel" class="mono">100%</span>
-      <button id="zoomInBtn" type="button" title="Zoom in (Ctrl +)"></button>
-      <button id="zoomResetBtn" type="button" title="Reset zoom (Ctrl 0)"></button>
-      <button id="zoomLockBtn" type="button" title="Toggle zoom lock (Z)"></button>
+  <header id="topBar" class="dbTopBar">
+    <div class="dbZoneLeft">
+      <button id="docBackBtn" class="btn-ghost btn-icon" type="button" title="Back" aria-label="Back"></button>
+      <button id="docTitle" class="docTitleBtn" type="button" title="Click to rename document">Document</button>
     </div>
-    <button id="btnFitMode" class="dmpItem only-mobile" type="button" title="Switch between full-width PDF view and margin space"></button>
-    <div class="dmpSep"></div>
-    <button id="btnUploadDoc" class="dmpItem" type="button" title="Upload PDF or images"></button>
-    <button id="btnBlankTemplateDoc" class="dmpItem" type="button" title="Insert procedural blank page">Blank Template</button>
-    <button id="btnViewLayout" class="dmpItem" type="button" title="Toggle Flip / Scroll Layout"></button>
-    <button id="btnZenMode" class="dmpItem" type="button" title="Zen Reader Mode (Alt+R)">Zen Reader Mode</button>
-    <button id="btnPageInfo" class="dmpItem" type="button" title="Page Info">Page Info</button>
-    <div class="dmpSep"></div>
-    <button id="btnRevPackDoc" class="dmpItem" type="button" title="Revision Pack PDF Export (Starred / All)">Revision PDF</button>
-    <button id="btnExportPdf" class="dmpItem" type="button" title="Export PDF"></button>
-    <button id="btnPresent" class="dmpItem only-desktop" type="button"></button>
-    <button id="btnViewMode" class="dmpItem only-desktop" type="button"></button>
-    <div class="dmpSep"></div>
-    <button id="docSyncBtn" class="dmpItem syncBtn" data-state="signed_out" type="button" title="Cloud Sync">
-      <span class="syncDot"></span>
-      <span id="docSyncLabel">Cloud Sync</span>
-    </button>
-    <button id="docCmdBtn" class="dmpItem" type="button" title="Command Palette (Ctrl+K)">Command Palette</button>
-    <button id="docShortcutsBtn" class="dmpItem only-desktop" type="button" title="Keyboard Shortcuts">Shortcuts</button>
-    <button id="docThemeBtn" class="dmpItem" type="button" title="Themes">Theme Studio</button>
-    <button id="toolbarToggle" type="button" hidden></button>
-  </div>
 
-  <!-- Collapsible Floating Drawing & Laser Tool Dock -->
-  <div id="toolbarBar" class="toolbarBar floatingToolDock" role="toolbar" aria-label="Drawing tools">
-    <div class="toolGroup">
-      <button class="toolBtn active" data-tool="select" title="Select (V)" type="button"></button>
-      <button class="toolBtn" data-tool="pan" title="Pan (G or Space)" type="button"></button>
-    </div>
-    <div class="toolSep"></div>
-    <div class="toolGroup">
+    <!-- Exactly 6 Core Drawboard-Style Tools -->
+    <div class="dbToolsCenter only-desktop" role="toolbar" aria-label="Core tools">
+      <button class="toolBtn active" data-tool="pan" title="Read / Pan (G or Space)" type="button"></button>
+      <button class="toolBtn ephemeral" data-tool="laser" title="Laser Pointer &amp; Side Margin Rough Ink (K)" type="button"></button>
+      <div id="inlineLaserCtrl" class="inlineLaserCtrl" hidden>
+        <button type="button" class="ilModeBtn active" data-lmode="trail" title="Fading trail">Fade</button>
+        <button type="button" class="ilModeBtn" data-lmode="persistent" title="Stays on side margin until next page">Hold</button>
+        <span class="ilSep" aria-hidden="true"></span>
+        <button type="button" class="ilColorDot active" data-lcolor="#ef4444" style="background:#ef4444" aria-label="Red laser"></button>
+        <button type="button" class="ilColorDot" data-lcolor="#3b82f6" style="background:#3b82f6" aria-label="Blue laser"></button>
+        <button type="button" class="ilColorDot" data-lcolor="#10b981" style="background:#10b981" aria-label="Green laser"></button>
+        <button type="button" class="ilColorDot" data-lcolor="#f59e0b" style="background:#f59e0b" aria-label="Amber laser"></button>
+      </div>
       <button class="toolBtn" data-tool="pen" title="Pen (P)" type="button"></button>
       <button class="toolBtn" data-tool="highlighter" title="Highlighter (H)" type="button"></button>
-      <button class="toolBtn" data-tool="eraser" title="Eraser (E)" type="button"></button>
-      <select id="eraserMode" class="toolSelect" title="Eraser mode">
-        <option value="full">Full</option>
-        <option value="free">Precision</option>
-      </select>
-      <button class="toolBtn ephemeral" data-tool="laser" title="Laser Pointer (K)" type="button"></button>
-      <button class="toolBtn" id="lockBtn" title="Lock active tool (C)" type="button"></button>
-    </div>
-    <div class="toolSep"></div>
-    <div class="toolGroup">
       <button class="toolBtn" data-tool="rect" title="Rectangle (R)" type="button"></button>
-      <button class="toolBtn" data-tool="line" title="Line (L)" type="button"></button>
-      <button class="toolBtn" data-tool="arrow" title="Arrow (A)" type="button"></button>
-    </div>
-    <div class="toolSep"></div>
-    <div class="toolGroup">
-      <button class="toolBtn textGlyph" data-tool="text" title="Text (T)" type="button">T</button>
       <button class="toolBtn" data-tool="sticky" title="Sticky Note (N)" type="button"></button>
-      <div class="stickyThemeDots" title="Default Sticky Note theme">
-        <button type="button" class="stDockDot active" data-stdot="yellow" style="background:#eab308" title="Yellow: Concept"></button>
-        <button type="button" class="stDockDot" data-stdot="pink" style="background:#f43f5e" title="Pink: Trap/Alert"></button>
-        <button type="button" class="stDockDot" data-stdot="blue" style="background:#3b82f6" title="Blue: Formula"></button>
-        <button type="button" class="stDockDot" data-stdot="green" style="background:#22c55e" title="Green: Trick/Shortcut"></button>
-      </div>
-      <button class="toolBtn" data-tool="image" title="Insert Image" type="button"></button>
-      <button class="toolBtn" data-tool="curtain" title="Cloze Tape (X / M)" type="button"></button>
-      <button class="toolBtn" id="btnRevealAllTapes" title="Reveal / Hide All Cloze Tapes" type="button"></button>
-      <button class="toolBtn" id="drawLockBtn" title="Draw-Lock (touch-action: none)" type="button"></button>
     </div>
-    <div class="toolSep"></div>
-    <div class="toolGroup colorWrap">
+
+    <div class="dbZoneRight">
+      <span id="saveStatus"></span>
+      <span id="topPageCounter" class="topPageCounter mono" title="Current page">1 / 1</span>
+      <button id="topStarBtn" class="btn-ghost btn-icon topStarBtn" type="button" title="Star this page" aria-label="Star this page"></button>
+      <button id="btnUndo" class="btn-ghost btn-icon only-desktop" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+      <button id="btnRedo" class="btn-ghost btn-icon only-desktop" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+      <button id="btnViewMode" class="btn-ghost dbViewBtn only-desktop" type="button" title="Aesthetic View Mode"></button>
+      <button id="btnDocMoreMenu" class="btn-ghost btn-icon" type="button" title="More tools &amp; options" aria-label="More options" aria-expanded="false"></button>
+    </div>
+  </header>
+
+  <!-- Quiet Overflow Menu (Secondary Tools, Cloze Tape, Styles, Docs, System) -->
+  <div id="docMorePopover" class="docMorePopover" hidden role="menu" aria-label="Tools and options">
+    <div class="dmpLabel">More Tools</div>
+    <div class="dmpToolGrid">
+      <button class="toolBtn dmpToolTile" data-tool="select" title="Select / Move (V)" type="button"></button>
+      <button class="toolBtn dmpToolTile" data-tool="eraser" title="Eraser (E)" type="button"></button>
+      <button class="toolBtn dmpToolTile" data-tool="line" title="Line (L)" type="button"></button>
+      <button class="toolBtn dmpToolTile" data-tool="arrow" title="Arrow (A)" type="button"></button>
+      <button class="toolBtn dmpToolTile textGlyph" data-tool="text" title="Text (T)" type="button">T</button>
+      <button class="toolBtn dmpToolTile" data-tool="image" title="Insert Image" type="button"></button>
+      <button class="toolBtn dmpToolTile" data-tool="curtain" title="Cloze Tape (X)" type="button"></button>
+      <button class="toolBtn dmpToolTile" id="btnRevealAllTapes" title="Reveal / Hide All Cloze Tapes" type="button"></button>
+    </div>
+    <div class="dmpRow dmpStyleRow">
       <label class="colorSwatch" title="Stroke / Text Color">
         <input type="color" id="colorStroke" value="#ff6b6b"/>
       </label>
       <label class="colorSwatch" title="Fill Color">
         <input type="color" id="colorFill" value="#3b82f6"/>
       </label>
-      <button class="toolBtn" id="fillToggle" title="Toggle Shape Fill" type="button"></button>
-    </div>
-    <div class="toolSep"></div>
-    <div class="toolGroup">
+      <button class="dmpMiniIcon" id="fillToggle" title="Toggle Shape Fill" type="button"></button>
+      <button class="dmpMiniIcon" id="lockBtn" title="Lock active tool (C)" type="button"></button>
       <select id="strokeWidth" class="toolSelect" title="Stroke Width">
         <option value="1">1px</option>
         <option value="2">2px</option>
@@ -231,39 +187,63 @@
         <option value="8">8px</option>
         <option value="12">12px</option>
       </select>
+    </div>
+    <div class="dmpRow dmpStickyRow">
+      <span class="dmpMiniLabel">Sticky</span>
+      <div class="stickyThemeDots" title="Default Sticky Note theme">
+        <button type="button" class="stDockDot active" data-stdot="yellow" style="background:#eab308" title="Yellow: Concept"></button>
+        <button type="button" class="stDockDot" data-stdot="pink" style="background:#f43f5e" title="Pink: Trap"></button>
+        <button type="button" class="stDockDot" data-stdot="blue" style="background:#3b82f6" title="Blue: Formula"></button>
+        <button type="button" class="stDockDot" data-stdot="green" style="background:#22c55e" title="Green: Trick"></button>
+      </div>
+      <select id="eraserMode" class="toolSelect" title="Eraser mode">
+        <option value="full">Full Erase</option>
+        <option value="free">Precision</option>
+      </select>
+    </div>
+    <div class="dmpRow dmpStyleRow" style="justify-content:space-between">
       <select id="strokeStyle" class="toolSelect" title="Stroke Style">
         <option value="solid" selected>Solid</option>
         <option value="dashed">Dashed</option>
         <option value="dotted">Dotted</option>
       </select>
-      <button class="toolBtn" id="btnClearPage" title="Clear Page Annotations" type="button"></button>
+      <button class="dmpInlineDanger" id="btnClearLaser" type="button" title="Clear laser rough ink (Shift+K)">Clear Laser</button>
+      <button class="dmpInlineDanger" id="btnClearPage" type="button" title="Clear page annotations">Clear Page</button>
     </div>
+    <div class="dmpSep"></div>
+    <div class="dmpRow dmpZoomRow">
+      <button id="zoomOutBtn" type="button" title="Zoom out (Ctrl -)"></button>
+      <span id="zoomLevel" class="mono">100%</span>
+      <button id="zoomInBtn" type="button" title="Zoom in (Ctrl +)"></button>
+      <button id="zoomResetBtn" type="button" title="Reset zoom (Ctrl 0)"></button>
+      <button id="zoomLockBtn" type="button" title="Toggle zoom lock (Z)"></button>
+    </div>
+    <div class="dmpSep"></div>
+    <button id="btnViewLayout" class="dmpItem" type="button" title="Toggle Scroll / Flip Layout"></button>
+    <button id="btnPalmReject" class="dmpItem" type="button" title="Stylus Lock (Palm Rejection)"></button>
+    <button id="btnFitMode" class="dmpItem only-mobile" type="button"></button>
+    <button id="btnPresent" class="dmpItem only-desktop" type="button"></button>
+    <div class="dmpSep"></div>
+    <button id="btnUploadDoc" class="dmpItem" type="button"></button>
+    <button id="btnBlankTemplateDoc" class="dmpItem" type="button"></button>
+    <button id="btnRevPackDoc" class="dmpItem" type="button"></button>
+    <button id="btnExportPdf" class="dmpItem" type="button"></button>
+    <div class="dmpSep"></div>
+    <button id="docSyncBtn" class="dmpItem syncBtn" data-state="signed_out" type="button">
+      <span class="syncDot"></span>
+      <span id="docSyncLabel">Cloud Sync</span>
+    </button>
+    <button id="docCmdBtn" class="dmpItem" type="button">Command Palette</button>
+    <button id="docShortcutsBtn" class="dmpItem only-desktop" type="button">Keyboard Shortcuts</button>
+    <button id="docThemeBtn" class="dmpItem" type="button">Theme Studio</button>
+    <button id="toolbarToggle" type="button" hidden></button>
+    <button id="drawLockBtn" type="button" hidden></button>
   </div>
 
   <button id="sidebarToggle" class="sidebarToggle" type="button" title="Toggle Pages Sidebar"></button>
   <aside id="pageSidebar" class="pageSidebar"></aside>
 
-  <div id="mobileSplitTabs" class="mobileSplitTabs only-mobile" hidden>
-    <button type="button" data-mstab="page" class="active">Page</button>
-    <button type="button" data-mstab="note">Page Note</button>
-  </div>
-
-  <!-- Optional Per-Page Question Timer Corner Pill -->
-  <div id="pageTimerPill" class="pageTimerPill" hidden role="region" aria-label="Question timer">
-    <button type="button" id="timerModeBtn" class="ptChip" title="Switch Stopwatch / Countdown">SW</button>
-    <span id="timerDisplay" class="ptDisplay mono">00:00</span>
-    <select id="timerPresetSel" class="ptPreset" title="Countdown duration" hidden>
-      <option value="60">1m</option>
-      <option value="120" selected>2m</option>
-      <option value="180">3m</option>
-      <option value="300">5m</option>
-    </select>
-    <button type="button" id="timerToggleBtn" class="ptAct" title="Start / Pause">▶</button>
-    <button type="button" id="timerResetBtn" class="ptAct" title="Reset">↺</button>
-    <button type="button" id="timerCloseBtn" class="ptAct" title="Hide timer">×</button>
-  </div>
-
-  <div id="docWorkspace" class="docWorkspace" data-mobile-tab="page">
+  <div id="docWorkspace" class="docWorkspace">
     <div id="docScrollWrap" class="docScrollWrap">
       <div id="docScroll" class="docScroll"></div>
       <div id="edgeNavLeft" class="edgeNavZone edgeNavLeft" aria-label="Previous page" role="button">
@@ -273,97 +253,19 @@
         <span class="edgeChevron" aria-hidden="true">›</span>
       </div>
     </div>
-    <div id="splitDivider" class="splitDivider" role="separator" aria-orientation="vertical" aria-label="Resize split pane" hidden></div>
-    <section id="splitNotePane" class="splitNotePane" aria-label="Per-page Note" hidden>
-      <div class="splitNoteTopBar">
-        <span id="pageNoteTitle" class="splitNoteTitle">Page Note</span>
-        <div class="splitNoteTopBtns">
-          <div class="pnModeSeg" role="tablist" aria-label="Note mode">
-            <button type="button" class="pnModeBtn" data-pnmode="edit">Write</button>
-            <button type="button" class="pnModeBtn active" data-pnmode="split">Split</button>
-            <button type="button" class="pnModeBtn" data-pnmode="preview">Read</button>
-          </div>
-          <button id="btnSplitSwap" class="btn-ghost btn-icon" type="button" title="Swap Sides" aria-label="Swap Sides"></button>
-          <button id="btnSplitClose" class="btn-ghost btn-icon" type="button" title="Close Split Note" aria-label="Close Split Note"></button>
-        </div>
-      </div>
-      <div class="pnSymBar" aria-label="Quick formatting and symbols">
-        <button type="button" data-pnsym="bold" title="Bold"><strong>B</strong></button>
-        <button type="button" data-pnsym="math" title="Inline Math ($...$)">$x$</button>
-        <button type="button" data-pnsym="check" title="Checklist">☑</button>
-        <button type="button" data-pnsym="→">→</button>
-        <button type="button" data-pnsym="Δ">Δ</button>
-        <button type="button" data-pnsym="θ">θ</button>
-        <button type="button" data-pnsym="π">π</button>
-        <button type="button" data-pnsym="√">√</button>
-        <button type="button" data-pnsym="²">²</button>
-        <button type="button" data-pnsym="³">³</button>
-        <button type="button" data-pnsym="≠">≠</button>
-        <button type="button" data-pnsym="≈">≈</button>
-      </div>
-      <div id="pageNoteBody" class="pageNoteBody mode-split">
-        <textarea id="pageNoteTextarea" class="pageNoteTextarea" placeholder="Notes, key formula, or shortcuts for this page…&#10;Supports **bold**, $LaTeX$ math, and - [ ] checklists." spellcheck="true"></textarea>
-        <div id="pageNotePreview" class="pageNotePreview"></div>
-      </div>
-      <footer class="pnStatusBar">
-        <span id="pageNoteSaveHint">Synced per page</span>
-      </footer>
-    </section>
   </div>
 
-  <!-- Zen Reader Auto-Fade Mini-Pill -->
-  <div id="zenMiniPill" class="zenMiniPill" hidden>
-    <span id="zenPillPage">Page 1 / 1</span>
-    <span class="zenSep">·</span>
-    <span id="zenPillZoom">100%</span>
-    <button id="zenExitBtn" type="button">Exit</button>
-  </div>
-
-  <!-- 3-Mode Contextual Laser Sub-Toolbar -->
-  <div id="laserSuiteBar" class="laserSuiteBar" aria-label="Laser modes">
-    <div class="laserModeSeg" role="tablist">
-      <button type="button" data-lmode="trail" class="active">Trail</button>
-      <button type="button" data-lmode="persistent">Persistent</button>
-      <button type="button" data-lmode="spotlight">Spotlight</button>
-      <button type="button" data-lmode="pointer">Dot</button>
-    </div>
-    <div id="laserSuiteColors" class="laserSwatchRow"></div>
-    <label id="laserFadeWrap" class="laserRangeWrap">
-      <span>Fade</span>
-      <input type="range" id="laserSuiteFade" min="300" max="2000" step="100" value="700"/>
-      <span id="laserSuiteFadeVal" class="mono">700ms</span>
-    </label>
-    <div id="laserSpotWrap" class="laserSpotWrap" hidden>
-      <button type="button" data-spotshape="circle" class="active">Circle</button>
-      <button type="button" data-spotshape="rect">Rect</button>
-      <input type="range" id="laserSpotSize" min="60" max="240" step="10" value="110" title="Spotlight size"/>
-    </div>
-    <button type="button" id="btnClearLaser" class="laserClearBtn" title="Clear Persistent Laser (Shift+K)">Clear</button>
-  </div>
-
-  <!-- Page Info & Linked Mentions Drawer -->
-  <aside id="pageInfoDrawer" class="pageInfoDrawer" aria-hidden="true" aria-label="Page info and backlinks">
-    <header class="piHeader">
-      <strong>Page Info &amp; Links</strong>
-      <button id="btnPageInfoClose" class="btn-ghost btn-icon" type="button" aria-label="Close page info"></button>
-    </header>
-    <div id="pageInfoBody" class="piBody"></div>
-  </aside>
-
-  <!-- Mobile Tool Popover (Expandable from Bottom Dock) -->
+  <!-- Minimal Mobile Quick Tools Popover -->
   <div id="mobileToolPopover" class="mobileToolPopover only-mobile" hidden aria-label="Quick tools">
     <div class="mtpGrid">
-      <button type="button" data-mtool="select">Select</button>
-      <button type="button" data-mtool="pan">Pan</button>
+      <button type="button" data-mtool="pan">Read</button>
+      <button type="button" data-mtool="laser">Laser</button>
       <button type="button" data-mtool="pen">Pen</button>
       <button type="button" data-mtool="highlighter">Highlight</button>
-      <button type="button" data-mtool="eraser">Eraser</button>
-      <button type="button" data-mtool="laser">Laser</button>
+      <button type="button" data-mtool="rect">Rect</button>
+      <button type="button" data-mtool="sticky">Sticky</button>
       <button type="button" data-mtool="curtain">Cloze</button>
-      <button type="button" data-mtool="scratchpad">Pad</button>
       <button type="button" data-mtool="palm">Stylus</button>
-      <button type="button" data-mtool="split">Split</button>
-      <button type="button" data-mtool="zen">Zen</button>
     </div>
     <div class="mtpRow">
       <button type="button" class="mtpSwatch" data-mlcolor="#ef4444" style="background:#ef4444" aria-label="Red"></button>
@@ -374,15 +276,16 @@
     </div>
   </div>
 
+  <!-- Ultra-Minimal Mobile Reading Dock (Scroll/Flip · Page · Tools · Fullscreen · Fit) -->
   <nav id="gpdfDock" class="gpdfDock only-mobile" aria-label="Reader controls">
-    <button id="dockLayoutBtn" class="gpdfDockBtn" type="button" aria-label="Switch between scroll and swipe mode"></button>
+    <button id="dockLayoutBtn" class="gpdfDockBtn" type="button" aria-label="Switch between scroll and flip mode"></button>
     <span class="gpdfDockSep" aria-hidden="true"></span>
     <button id="gpdfPageChip" class="gpdfDockBtn gpdfDockPage" type="button" aria-label="Open page navigator">1 / 1</button>
     <span class="gpdfDockSep" aria-hidden="true"></span>
     <button id="dockToolsBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Quick tools" title="Quick tools"></button>
-    <button id="dockCompactBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Toggle compact edge-to-edge feed" title="Compact mode"></button>
-    <button id="dockFullscreenBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Open fullscreen revision viewer" title="Fullscreen viewer"></button>
-    <button id="dockFitBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Switch between Smart Fit and Full Canvas" title="Fit / Full"></button>
+    <button id="dockFullscreenBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Open fullscreen reader" title="Fullscreen reader"></button>
+    <button id="dockCompactBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Toggle edge-to-edge mode" title="Edge-to-edge" hidden></button>
+    <button id="dockFitBtn" class="gpdfDockBtn gpdfDockIcon" type="button" aria-label="Fit or Full Canvas" title="Fit / Full"></button>
     <button id="dockZoomResetBtn" class="gpdfDockBtn gpdfDockReset" type="button" aria-label="Reset zoom to 100%" hidden>1×</button>
   </nav>
 </div>
@@ -569,20 +472,15 @@
         <div><span>Shortcuts</span><kbd>? / F1</kbd></div>
       </div>
       <div class="shortcutCategory">
-        <h3>Pages</h3>
-        <div><span>Add page</span><kbd>+ button</kbd></div>
-        <div><span>Reorder</span><kbd>Drag thumb</kbd></div>
-        <div><span>Multi-select</span><kbd>Ctrl/Shift+Click</kbd></div>
-        <div><span>Select all</span><kbd>Ctrl A</kbd></div>
-        <div><span>Delete selected</span><kbd>Del</kbd></div>
-        <div><span>Restore deleted</span><kbd>Ctrl Z</kbd></div>
+        <h3>Reading &amp; Tools</h3>
         <div><span>Command Palette</span><kbd>Ctrl K</kbd></div>
-        <div><span>Zen Reader Mode</span><kbd>Alt R</kbd></div>
-        <div><span>Page / Split Note</span><kbd>Ctrl \</kbd></div>
-        <div><span>Question Timer</span><kbd>Alt T</kbd></div>
-        <div><span>Cloze Tape</span><kbd>X / M</kbd></div>
-        <div><span>Clear Laser</span><kbd>Shift K</kbd></div>
-        <div><span>Rough Sheet</span><kbd>S (Editor)</kbd></div>
+        <div><span>Laser (Fade / Hold)</span><kbd>K</kbd></div>
+        <div><span>Clear Laser Margin</span><kbd>Shift K</kbd></div>
+        <div><span>Cloze Tape (Hidden)</span><kbd>X</kbd></div>
+        <div><span>Add Page</span><kbd>+ button</kbd></div>
+        <div><span>Reorder Pages</span><kbd>Drag thumb</kbd></div>
+        <div><span>Delete Selected</span><kbd>Del</kbd></div>
+        <div><span>Restore Deleted</span><kbd>Ctrl Z</kbd></div>
       </div>
     </div>
   </div>
@@ -754,46 +652,6 @@
       <span><kbd>↑↓</kbd> navigate</span>
       <span><kbd>↵</kbd> open</span>
       <span><kbd>Ctrl K</kbd> toggle</span>
-    </div>
-  </div>
-</div>
-
-<!-- SLIDE-OUT ROUGH SHEET (Eduniti Dark Dotted, Right Side) -->
-<aside id="roughScratchpad" class="roughSheetDrawer" aria-hidden="true" role="region" aria-label="Slide-out rough sheet">
-  <div class="scratchpadHeader">
-    <strong>Rough Sheet</strong>
-    <div id="scratchpadColors" class="padSwatchRow"></div>
-    <button type="button" id="btnPadEraser" class="obsMiniBtn" title="Toggle eraser">Eraser</button>
-    <div class="scratchpadBtns">
-      <button type="button" id="btnPadClear" class="obsMiniBtn">Clear</button>
-      <button type="button" id="btnPadPin" class="obsMiniBtn primary" title="Pin rough work onto page">Pin</button>
-      <button type="button" id="btnPadClose" class="btn-ghost btn-icon" aria-label="Close rough sheet"></button>
-    </div>
-  </div>
-  <div class="roughSheetCanvasWrap">
-    <canvas id="scratchpadCanvas"></canvas>
-  </div>
-</aside>
-
-<!-- OPT-IN SMART SPACED-REPETITION DECK (Starred Pages) -->
-<div id="srsDeckModal" class="modalBackdrop" aria-hidden="true">
-  <div class="modalCard srsDeckCard" role="dialog" aria-modal="true" aria-labelledby="srsDeckTitle">
-    <div class="modalHeader">
-      <div>
-        <h2 id="srsDeckTitle">Starred Revision Deck</h2>
-        <div id="srsCardMeta" class="dashMeta">Optional Starred pages review queue</div>
-      </div>
-      <div class="srsHeaderRight">
-        <span id="srsQueueCount" class="mono srsCountBadge">0 / 0</span>
-        <button id="srsDeckClose" class="btn-ghost btn-icon" type="button" aria-label="Close deck"></button>
-      </div>
-    </div>
-    <div id="srsCardStage" class="srsCardStage"></div>
-    <div id="srsRateActions" class="srsRateActions">
-      <button type="button" id="srsAgainBtn" class="srsBtn again">Again <span>1d</span></button>
-      <button type="button" id="srsGoodBtn" class="srsBtn good">Good <span>3d</span></button>
-      <button type="button" id="srsEasyBtn" class="srsBtn easy">Easy <span>7d</span></button>
-      <button type="button" id="srsOpenDocBtn" class="srsBtn ghost">Open Page</button>
     </div>
   </div>
 </div>
