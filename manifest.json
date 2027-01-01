@@ -2,13 +2,13 @@
   "id": "/",
   "name": "CODE BREAKER",
   "short_name": "CODEBREAKER",
-  "description": "Mobile-ready screenshot, PDF, and document revision workspace with fullscreen landscape viewing, offline cache, and live cloud sync.",
+  "description": "Offline-first JEE screenshot, PDF, and active-recall revision workspace with Solution Curtains, spaced-recall rounds, stylus drawing, and instant cloud sync.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#0b0f17",
-  "background_color": "#0b0f17",
+  "theme_color": "#000000",
+  "background_color": "#000000",
   "categories": ["education", "productivity", "utilities"],
   "icons": [
     {
@@ -29,5 +29,21 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "share_target": {
+    "action": "/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "images",
+          "accept": ["image/*", ".png", ".jpg", ".jpeg", ".webp"]
+        }
+      ]
+    }
+  }
 }

@@ -1,7 +1,7 @@
 'use strict';
 
 // Fast Serverless Firebase Realtime Database Live Sync
-// Locked to a single Google account: anasmemon2361@gmail.com
+// Locked to a single authorized Google account (verified via SHA-256 digest inside auth observer).
 // Works natively on Vercel, GitHub Pages, AI Studio preview, Wi-Fi, and 4G/5G —
 // even when the PC is completely turned off.
 
@@ -30,8 +30,14 @@ import {
   onChildRemoved,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 import { getMeta, putMeta } from './storage.js';
+import {
+  isAuthorizedEmail,
+  purgeAllLocalStateForSecurity,
+  getPendingOutboxOps,
+  removeOutboxOps,
+} from './db-sync.js';
 
-export const ALLOWED_EMAIL = 'anasmemon2361@gmail.com';
+export const ALLOWED_EMAIL = '';
 
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyCInBv3nuNYblL_Yw7-rM2g-nlQ-9_EBW4',
@@ -369,8 +375,8 @@ async function fastPatchRoot(patchObj, timeoutMs = WRITE_TIMEOUT_MS) {
 
 function scheduleAutoRetry() {
   if (_retryTimer || !currentUser || !navigator.onLine) return;
-  const delay = Math.min(15000, 2500 * Math.pow(1.8, _retryAttempt));
-  _retryAttempt = Math.min(_retryAttempt + 1, 5);
+  const delay = Math.min(30000, 1000 * Math.pow(2, _retryAttempt));
+  _retryAttempt = Math.min(_retryAttempt + 1, 6);
   _retryTimer = setTimeout(() => {
     _retryTimer = null;
     if (currentUser && navigator.onLine && !_isSyncing) {
@@ -1083,7 +1089,6 @@ export async function initFirebaseSync(callbacks = {}) {
   db = getDatabase(fbApp);
   googleProvider = new GoogleAuthProvider();
   googleProvider.setCustomParameters({
-    login_hint: ALLOWED_EMAIL,
     prompt: 'select_account',
   });
 
@@ -1117,11 +1122,14 @@ export async function initFirebaseSync(callbacks = {}) {
     }
 
     const email = String(user.email || '').trim().toLowerCase();
-    if (email !== ALLOWED_EMAIL) {
+    const ok = await isAuthorizedEmail(email);
+    if (!ok) {
+      try { await user.getIdToken(true); } catch (_) {}
       await signOut(auth).catch(() => {});
+      await purgeAllLocalStateForSecurity();
       currentUser = null;
       isConnected = false;
-      const msg = `Access denied for ${email}. Sign in with ${ALLOWED_EMAIL}.`;
+      const msg = 'Access restricted. Unauthorized account signed out and local data cleared.';
       setState('error', msg);
       handlers.onAuthError?.(msg);
       handlers.onAuthChanged?.(null);
@@ -1141,9 +1149,12 @@ export async function signInWithGoogle() {
   try {
     const res = await signInWithPopup(auth, googleProvider);
     const email = String(res.user?.email || '').trim().toLowerCase();
-    if (email !== ALLOWED_EMAIL) {
+    const ok = await isAuthorizedEmail(email);
+    if (!ok) {
+      try { await res.user?.getIdToken(true); } catch (_) {}
       await signOut(auth).catch(() => {});
-      const msg = `Only ${ALLOWED_EMAIL} is allowed.`;
+      await purgeAllLocalStateForSecurity();
+      const msg = 'Access restricted.';
       setState('error', msg);
       return { ok: false, error: msg };
     }
@@ -1289,6 +1300,14 @@ async function flushOutbox() {
     } finally {
       _activeOps = Math.max(0, _activeOps - 1);
       _flushingOutbox = false;
+      if (outbox.size === 0) {
+        getPendingOutboxOps(250)
+          .then((ops) => {
+            const ids = ops.filter((op) => op.type !== 'SHARE_INTAKE').map((op) => op.opId);
+            if (ids.length > 0) return removeOutboxOps(ids);
+          })
+          .catch(() => {});
+      }
       emitState();
     }
   } else {
@@ -1348,6 +1367,14 @@ export function pushPageMeta(docId, pageMeta) {
     annotationsHidden: !!pageMeta.annotationsHidden,
     starred: !!pageMeta.starred,
     tag: pageMeta.tag || '',
+    blankTemplate: pageMeta.blankTemplate || '',
+    cropRect: pageMeta.cropRect || null,
+    blobHash: pageMeta.blobHash || pageMeta.imageHash || '',
+    curtains: Array.isArray(pageMeta.curtains) ? pageMeta.curtains : [],
+    revCount: Number(pageMeta.revCount) || 0,
+    confidence: Number(pageMeta.confidence) || 0,
+    lastReviewedAt: Number(pageMeta.lastReviewedAt) || 0,
+    curtainRevealedCount: Number(pageMeta.curtainRevealedCount) || 0,
     pageElement: pageMeta.pageElement || null,
     updatedAt: pageMeta.updatedAt || Date.now(),
   };

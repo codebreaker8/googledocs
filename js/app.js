@@ -50,6 +50,17 @@ import {
   PAD_LEFT,
   PAD_RIGHT_MIN,
 } from './canvas-engine.js';
+import { processImageFileOffThread } from './db-sync.js';
+import {
+  initJeeEngine,
+  isSelectiveNightInvert,
+  isAutoTrimEnabled,
+  getSortedViewerPages,
+  syncViewerSlideUI,
+  startRecallTimer,
+  stopRecallTimer,
+  resetViewerCurtainsSession,
+} from './jee-engine.js';
 
 if (window.pdfjsLib) {
   window.pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -281,19 +292,25 @@ function updateThemeUI() {
   document.documentElement.dataset.theme = app.theme;
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   if (themeColorMeta) {
-    themeColorMeta.setAttribute('content', app.theme === 'dark' ? '#0b0f17' : '#f5f7fa');
+    const color = app.theme === 'oled' ? '#000000' : app.theme === 'dark' ? '#0b0f17' : '#f5f7fa';
+    themeColorMeta.setAttribute('content', color);
   }
-  const themeIcon = app.theme === 'dark' ? icon('sun') : icon('moon');
+  const themeIcon = app.theme === 'oled' ? icon('oled') : app.theme === 'dark' ? icon('moon') : icon('sun');
+  const nextLabel = app.theme === 'dark' ? 'Switch to OLED Black' : app.theme === 'oled' ? 'Switch to Light' : 'Switch to Dark';
   ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((id) => {
     const el = $(id);
-    if (el) el.innerHTML = themeIcon;
+    if (el) {
+      el.innerHTML = themeIcon;
+      el.title = nextLabel;
+    }
   });
 }
 
 async function toggleTheme() {
-  app.theme = app.theme === 'dark' ? 'light' : 'dark';
+  app.theme = app.theme === 'dark' ? 'oled' : app.theme === 'oled' ? 'light' : 'dark';
   updateThemeUI();
   await putMeta('theme', app.theme);
+  showToast(app.theme === 'oled' ? 'OLED Black (#000000)' : app.theme === 'dark' ? 'Dark Slate' : 'Light Mode');
 }
 
 function persistToolState() {
@@ -352,7 +369,7 @@ function updateAccountUI(user) {
     const emailEl = $('cloudUserEmail');
     const avEl = $('cloudAvatar');
     if (nameEl) nameEl.textContent = user.displayName || 'CODE BREAKER';
-    if (emailEl) emailEl.textContent = user.email || ALLOWED_EMAIL;
+    if (emailEl) emailEl.textContent = user.email || 'Authorized account';
     if (avEl) {
       avEl.textContent = '';
       if (user.photoURL) {
@@ -449,7 +466,7 @@ function updateSyncUI(info = getSyncInfo()) {
       desc.textContent = error || 'Tap Sync Now to retry.';
     } else {
       title.textContent = 'Sign in to sync live';
-      desc.textContent = `Sign in with ${ALLOWED_EMAIL} to sync everything across PC & phone.`;
+      desc.textContent = 'Sign in with your authorized Google account to sync everything across PC & phone.';
     }
   }
 
@@ -1602,16 +1619,19 @@ function goToViewerIndex(nextIdx, animate = true) {
   applyViewerTrackPosition(animate);
   updateViewerHeaderUI();
   hydrateViewerAround(_rvIndex);
+  syncViewerSlideUI({ doc, pages: _rvPages, index: _rvIndex, slidesMap: _rvSlides });
 }
 
 function openRevisionViewer(pageId = null) {
   const doc = getCurrentDoc();
   if (!doc || doc.pages.length === 0) return;
-  const visible = mobileStarredOnly
+  const rawVisible = mobileStarredOnly
     ? doc.pages.map((pg, idx) => ({ pg, idx })).filter((x) => x.pg.starred)
     : doc.pages.map((pg, idx) => ({ pg, idx }));
+  const visible = getSortedViewerPages(rawVisible);
   if (visible.length === 0) return;
 
+  resetViewerCurtainsSession();
   _rvPages = visible;
   const targetId = pageId || activePageId || visible[0].pg.id;
   const foundIdx = visible.findIndex((x) => x.pg.id === targetId);
@@ -1657,6 +1677,7 @@ function openRevisionViewer(pageId = null) {
     let img = null;
     if (!pg.blankImage) {
       img = document.createElement('img');
+      img.className = 'rvSlideImg' + (isSelectiveNightInvert() ? ' is-night-invert' : '');
       img.alt = `Page ${idx + 1}`;
       img.draggable = false;
       img.decoding = 'async';
@@ -1699,6 +1720,8 @@ function openRevisionViewer(pageId = null) {
   updateViewerZoomUI();
   layoutViewerSlides();
   hydrateViewerAround(_rvIndex);
+  syncViewerSlideUI({ doc, pages: _rvPages, index: _rvIndex, slidesMap: _rvSlides });
+  startRecallTimer();
 
   if (_wakeLockWanted) acquireWakeLock(true);
   else updateWakeLockUI();
@@ -1706,6 +1729,7 @@ function openRevisionViewer(pageId = null) {
 
 async function closeRevisionViewer() {
   if (!_rvOpen) return;
+  stopRecallTimer();
   const lastEntry = _rvPages[_rvIndex];
   const lastId = lastEntry ? lastEntry.pg.id : activePageId;
 
@@ -2124,6 +2148,8 @@ function applyZoom(skipSave = false) {
 function goScreen(id) {
   $$('.screen').forEach((s) => s.classList.remove('active'));
   $(id).classList.add('active');
+  const pasteFab = $('mobilePasteFab');
+  if (pasteFab) pasteFab.hidden = id !== 'screenDoc';
 }
 
 function goHome() {
@@ -4136,24 +4162,37 @@ async function loadPDF(file, doc) {
 }
 
 async function loadImagePage(file, doc) {
-  const raw = await readFileAsDataURL(file);
-  const { dataUrl, width, height } = await compressImageDataUrl(raw);
+  const processed = await processImageFileOffThread(file, {
+    maxDim: 1600,
+    quality: 0.80,
+    autoTrim: isAutoTrimEnabled(),
+  });
   const pg = {
     id: uid(),
-    baseDataUrl: dataUrl,
-    width,
-    height,
+    baseDataUrl: processed.dataUrl,
+    blobHash: processed.blobHash,
+    imageHash: processed.blobHash,
+    cropRect: processed.cropRect || null,
+    width: processed.width || 1200,
+    height: processed.height || 800,
     elements: [],
+    curtains: [],
+    revCount: 0,
+    confidence: 0,
+    lastReviewedAt: 0,
     pageElement: null,
     blankImage: false,
     annotationsHidden: false,
     updatedAt: Date.now(),
   };
   doc.pages.push(pg);
-  await putPageMeta(doc.id, pg);
-  await putPageImage(doc.id, pg.id, dataUrl, width, height);
+  await putPageMeta(doc.id, pg, 'ADD_PAGE');
+  await putPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height, pg.blobHash);
   pushPageMeta(doc.id, pg);
-  pushPageImage(doc.id, pg.id, dataUrl, width, height);
+  pushPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height);
+  if (processed.isDuplicate) {
+    showToast('Duplicate screenshot reused from cache (0 KB extra)', 'success');
+  }
 }
 
 async function insertImageAt(inst, x, y) {
@@ -5194,6 +5233,107 @@ function bindUI() {
   syncToolControlsUI();
   renderHome();
   initPWA();
+
+  await initJeeEngine({
+    getCurrentDoc,
+    getCurrentFolderId: () => currentFolderId,
+    getDocuments: () => app.documents,
+    getPageInstances: () => pageInstances,
+    getViewerState: () => ({ open: _rvOpen, pages: _rvPages, index: _rvIndex, scale: _rvScale, slidesMap: _rvSlides }),
+    goToViewerIndex,
+    closeRevisionViewer,
+    rebuildViewerQueue: () => {
+      if (!_rvOpen) return;
+      const curId = _rvPages[_rvIndex]?.pg.id;
+      openRevisionViewer(curId);
+    },
+    closeNavSheet: closePageNavSheet,
+    selectTool: setActiveTool,
+    pushPageMeta,
+    insertBlankTemplatePage: async (template) => {
+      const doc = getCurrentDoc();
+      if (!doc) return showToast('Open a document first', 'error');
+      let W = 800, H = 1131;
+      if (doc.pages.length > 0) {
+        const last = doc.pages[doc.pages.length - 1];
+        if (last.width && last.height) { W = last.width; H = last.height; }
+      }
+      const newPage = {
+        id: uid(),
+        baseDataUrl: make1x1White(),
+        width: W,
+        height: H,
+        elements: [],
+        curtains: [],
+        revCount: 0,
+        confidence: 0,
+        lastReviewedAt: 0,
+        pageElement: null,
+        blankImage: true,
+        blankTemplate: template || '',
+        annotationsHidden: false,
+        updatedAt: Date.now(),
+      };
+      doc.pages.push(newPage);
+      activePageId = newPage.id;
+      await putPageMeta(doc.id, newPage, 'ADD_PAGE');
+      await putPageImage(doc.id, newPage.id, newPage.baseDataUrl, W, H);
+      pushPageMeta(doc.id, newPage);
+      saveDocMeta(doc);
+      renderDocument();
+      showToast(template ? `Added ${template} blank page` : 'Blank page added', 'success');
+    },
+    appendProcessedImagePage: async (doc, processed) => {
+      const pg = {
+        id: uid(),
+        baseDataUrl: processed.dataUrl,
+        blobHash: processed.blobHash,
+        imageHash: processed.blobHash,
+        cropRect: processed.cropRect || null,
+        width: processed.width || 1200,
+        height: processed.height || 800,
+        elements: [],
+        curtains: [],
+        revCount: 0,
+        confidence: 0,
+        lastReviewedAt: 0,
+        pageElement: null,
+        blankImage: false,
+        annotationsHidden: false,
+        updatedAt: Date.now(),
+      };
+      doc.pages.push(pg);
+      await putPageMeta(doc.id, pg, 'ADD_PAGE');
+      await putPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height, pg.blobHash);
+      pushPageMeta(doc.id, pg);
+      pushPageImage(doc.id, pg.id, pg.baseDataUrl, pg.width, pg.height);
+      saveDocMeta(doc);
+      if (currentDocId === doc.id) renderDocument();
+    },
+    importSharedFiles: async (docId, files) => {
+      let targetDoc = docId && docId !== '__new__' ? app.documents.find((d) => d.id === docId) : null;
+      if (!targetDoc) {
+        targetDoc = {
+          id: uid(),
+          name: 'Shared Screenshots',
+          folderId: currentFolderId || null,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          zoom: 1,
+          zoomLocked: false,
+          pages: [],
+        };
+        app.documents.unshift(targetDoc);
+        saveDocMeta(targetDoc);
+      }
+      for (const file of files) {
+        await loadImagePage(file, targetDoc);
+      }
+      saveDocMeta(targetDoc);
+      await openDocument(targetDoc.id);
+      showToast(`Imported ${files.length} shared screenshot(s)`, 'success');
+    },
+  });
 
   // Start Firebase Google Auth & instant Realtime Database sync
   await initFirebaseSync(syncCallbacks);

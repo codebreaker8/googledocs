@@ -87,6 +87,158 @@ function wrapText(ctx, text, maxW) {
   return lines;
 }
 
+export function drawBlankTemplate(ctx, x, y, w, h, template = '') {
+  if (!template) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x, y, w, h);
+    return;
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+
+  if (template === 'dotted-dark') {
+    ctx.fillStyle = '#0b0f14';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+    const step = 20;
+    for (let gy = y + step; gy < y + h; gy += step) {
+      for (let gx = x + step; gx < x + w; gx += step) {
+        ctx.beginPath();
+        ctx.arc(gx, gy, 1.05, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (template === 'grid') {
+    ctx.fillStyle = '#0f1621';
+    ctx.fillRect(x, y, w, h);
+    const minor = 16;
+    const major = 80;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.10)';
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    for (let gx = x + minor; gx < x + w; gx += minor) {
+      ctx.moveTo(gx, y);
+      ctx.lineTo(gx, y + h);
+    }
+    for (let gy = y + minor; gy < y + h; gy += minor) {
+      ctx.moveTo(x, gy);
+      ctx.lineTo(x + w, gy);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(59, 130, 246, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let gx = x + major; gx < x + w; gx += major) {
+      ctx.moveTo(gx, y);
+      ctx.lineTo(gx, y + h);
+    }
+    for (let gy = y + major; gy < y + h; gy += major) {
+      ctx.moveTo(x, gy);
+      ctx.lineTo(x + w, gy);
+    }
+    ctx.stroke();
+  } else if (template === 'cornell') {
+    ctx.fillStyle = '#fcfbf7';
+    ctx.fillRect(x, y, w, h);
+    const cueX = x + Math.max(96, Math.round(w * 0.26));
+    const headY = y + Math.max(52, Math.round(h * 0.08));
+    const sumY = y + h - Math.max(82, Math.round(h * 0.14));
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let gy = headY + 26; gy < sumY; gy += 26) {
+      ctx.moveTo(x + 12, gy);
+      ctx.lineTo(x + w - 12, gy);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cueX, headY);
+    ctx.lineTo(cueX, sumY);
+    ctx.moveTo(x, headY);
+    ctx.lineTo(x + w, headY);
+    ctx.moveTo(x, sumY);
+    ctx.lineTo(x + w, sumY);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+}
+
+function drawCatmullRomStroke(ctx, pts, baseWidth, color, useVelocityThin = true) {
+  const n = pts.length;
+  if (n === 0) return;
+  if (n === 1) {
+    ctx.beginPath();
+    ctx.arc(pts[0].x, pts[0].y, Math.max(0.75, baseWidth * 0.5), 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    return;
+  }
+  if (n === 2) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+    ctx.lineWidth = baseWidth;
+    ctx.stroke();
+    return;
+  }
+
+  // Velocity-modulated Catmull-Rom cubic Bezier segments
+  if (!useVelocityThin) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 0; i < n - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(n - 1, i + 2)];
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = p1.y + (p2.y - p0.y) / 6;
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = p2.y - (p3.y - p1.y) / 6;
+      ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+    }
+    ctx.lineWidth = baseWidth;
+    ctx.stroke();
+    return;
+  }
+
+  let prevW = baseWidth;
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(n - 1, i + 2)];
+    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const dt = p2.t && p1.t ? Math.max(4, p2.t - p1.t) : 16;
+    const velocity = dist / dt; // px/ms
+    const factor = p2.p ? 0.55 + p2.p * 0.75 : Math.max(0.62, Math.min(1.14, 1.12 - velocity * 0.24));
+    const targetW = Math.max(0.8, baseWidth * factor);
+    const segW = prevW * 0.65 + targetW * 0.35;
+    prevW = segW;
+
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+
+    ctx.beginPath();
+    ctx.moveTo(p1.x, p1.y);
+    ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+    ctx.lineWidth = segW;
+    ctx.stroke();
+  }
+}
+
 export function drawElement(ctx, el) {
   if (!el || el.type === 'page') return;
   ctx.save();
@@ -108,27 +260,8 @@ export function drawElement(ctx, el) {
       ctx.restore();
       return;
     }
-    ctx.beginPath();
-    if (pts.length === 1) {
-      ctx.arc(pts[0].x, pts[0].y, (el.width || 2) / 2, 0, Math.PI * 2);
-      ctx.fillStyle = el.color || '#000';
-      ctx.fill();
-    } else if (pts.length === 2) {
-      ctx.moveTo(pts[0].x, pts[0].y);
-      ctx.lineTo(pts[1].x, pts[1].y);
-      ctx.stroke();
-    } else {
-      // Smooth quadratic Bezier midpoint curve
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length - 1; i++) {
-        const mx = (pts[i].x + pts[i + 1].x) * 0.5;
-        const my = (pts[i].y + pts[i + 1].y) * 0.5;
-        ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-      }
-      const last = pts[pts.length - 1];
-      ctx.lineTo(last.x, last.y);
-      ctx.stroke();
-    }
+    const useVel = t === 'pen' && el.style !== 'dashed' && el.style !== 'dotted';
+    drawCatmullRomStroke(ctx, pts, el.width || 2, el.color || '#000', useVel);
   } else if (t === 'rect') {
     const b = getBounds(el);
     if (el.fill) ctx.fillRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
@@ -234,6 +367,15 @@ export function buildPageBlock(pg, idx) {
   num.style.top = PAD.top - 22 + 'px';
   block.appendChild(num);
 
+  // Sibling background layer so Selective Night Invert CSS filter NEVER shifts pen/highlighter ink colors
+  const bgCanvas = document.createElement('canvas');
+  bgCanvas.className = 'pageBgCanvas';
+  bgCanvas.width = Math.round(CW * DPR);
+  bgCanvas.height = Math.round(CH * DPR);
+  bgCanvas.style.width = CW + 'px';
+  bgCanvas.style.height = CH + 'px';
+  block.appendChild(bgCanvas);
+
   const canvas = document.createElement('canvas');
   canvas.className = 'pageCanvas';
   canvas.width = Math.round(CW * DPR);
@@ -316,12 +458,19 @@ export class PageInstance {
     this.pg = pg;
     this.block = block;
     this.hooks = hooks;
+    this.bgCanvas = block.querySelector('.pageBgCanvas');
+    this.bgCtx = this.bgCanvas ? this.bgCanvas.getContext('2d', { alpha: true }) : null;
     this.canvas = block.querySelector('.pageCanvas');
     this.ctx = this.canvas.getContext('2d', { alpha: true });
     this.laserCanvas = block.querySelector('.laserCanvas');
     this.laserCtx = this.laserCanvas.getContext('2d', { alpha: true });
     this.layout = block._layout;
     this.DPR = this.layout.DPR;
+    this._activePointers = new Map();
+    this._penActive = false;
+    this._drawLocked = false;
+    this._revealedCurtains = new Set();
+    this._curtainPreview = null;
 
     // Offscreen cache canvas for ultra-fast GPU blitting while drawing/moving
     this._cacheCanvas = document.createElement('canvas');
@@ -420,15 +569,33 @@ export class PageInstance {
     });
   }
 
+  setDrawLock(locked) {
+    this._drawLocked = !!locked;
+    this.canvas.style.touchAction = this._drawLocked ? 'none' : '';
+    this.block.classList.toggle('is-draw-locked', this._drawLocked);
+  }
+
   _rebuildCache() {
-    const ctx = this._cacheCtx;
     const { CW, CH, DPR } = this.layout;
+    // Draw screenshot / procedural blank page onto sibling background layer (safe for Selective Night Invert)
+    if (this.bgCtx) {
+      this.bgCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+      this.bgCtx.clearRect(0, 0, CW, CH);
+      const excludePage = this._cacheExclude && this._cacheExclude.has(this.pageElement);
+      if (!excludePage) {
+        this.drawPageAndBorder(this.bgCtx);
+      }
+    }
+
+    const ctx = this._cacheCtx;
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
     ctx.clearRect(0, 0, CW, CH);
 
-    const excludePage = this._cacheExclude && this._cacheExclude.has(this.pageElement);
-    if (!excludePage) {
-      this.drawPageAndBorder(ctx);
+    if (!this.bgCtx) {
+      const excludePage = this._cacheExclude && this._cacheExclude.has(this.pageElement);
+      if (!excludePage) {
+        this.drawPageAndBorder(ctx);
+      }
     }
 
     if (!this.pg.annotationsHidden) {
@@ -441,6 +608,88 @@ export class PageInstance {
     this._cacheDirty = false;
   }
 
+  drawCurtains(ctx) {
+    const curtains = Array.isArray(this.pg.curtains) ? this.pg.curtains : [];
+    if (curtains.length === 0 && !this._curtainPreview) return;
+    const pe = this.pageElement;
+    const pw = pe.x2 - pe.x1;
+    const ph = pe.y2 - pe.y1;
+    const isEditMode = this.hooks.getMode() !== 'view';
+    const isCurtainTool = this.hooks.getToolState().tool === 'curtain';
+
+    for (let i = 0; i < curtains.length; i++) {
+      const c = curtains[i];
+      const rx = pe.x1 + c.x * pw;
+      const ry = pe.y1 + c.y * ph;
+      const rw = c.w * pw;
+      const rh = c.h * ph;
+      const revealed = this._revealedCurtains.has(c.id);
+
+      ctx.save();
+      if (revealed && !isCurtainTool) {
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(rx, ry, rw, rh);
+      } else {
+        ctx.fillStyle = isCurtainTool ? 'rgba(15, 23, 42, 0.80)' : 'rgba(9, 13, 22, 0.96)';
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeStyle = 'rgba(59, 130, 246, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(rx + 0.75, ry + 0.75, rw - 1.5, rh - 1.5);
+        // Diagonal subtle hatch
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(rx, ry, rw, rh);
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+        ctx.lineWidth = 1;
+        for (let hx = rx - rh; hx < rx + rw; hx += 16) {
+          ctx.beginPath();
+          ctx.moveTo(hx, ry);
+          ctx.lineTo(hx + rh, ry + rh);
+          ctx.stroke();
+        }
+        ctx.restore();
+        if (rw > 70 && rh > 24) {
+          ctx.fillStyle = '#e2e8f0';
+          ctx.font = "600 12px 'Plus Jakarta Sans', sans-serif";
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(isCurtainTool && isEditMode ? 'Curtain · Click × to remove' : 'Tap to Reveal Solution', rx + rw * 0.5, ry + rh * 0.5);
+        }
+        if (isCurtainTool && isEditMode && rw > 28 && rh > 24) {
+          ctx.fillStyle = '#f43f5e';
+          ctx.beginPath();
+          ctx.arc(rx + rw - 11, ry + 11, 9, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.font = "700 11px 'Plus Jakarta Sans', sans-serif";
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('×', rx + rw - 11, ry + 11.5);
+        }
+      }
+      ctx.restore();
+    }
+
+    if (this._curtainPreview) {
+      const p = this._curtainPreview;
+      ctx.save();
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.24)';
+      ctx.strokeStyle = '#3b82f6';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      const x = Math.min(p.x1, p.x2);
+      const y = Math.min(p.y1, p.y2);
+      const w = Math.abs(p.x2 - p.x1);
+      const h = Math.abs(p.y2 - p.y1);
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(x, y, w, h);
+      ctx.restore();
+    }
+  }
+
   render() {
     if (this._cacheDirty) {
       this._rebuildCache();
@@ -449,7 +698,7 @@ export class PageInstance {
     const { CW, CH, DPR } = this.layout;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    // Single GPU blit of cached static page + committed annotations
+    // Single GPU blit of cached static committed annotations
     ctx.drawImage(this._cacheCanvas, 0, 0);
 
     ctx.save();
@@ -457,7 +706,7 @@ export class PageInstance {
 
     // Draw dynamically excluded selected elements on top while moving/resizing
     if (this._cacheExclude && this._cacheExclude.size > 0) {
-      if (this._cacheExclude.has(this.pageElement)) {
+      if (this._cacheExclude.has(this.pageElement) && !this.bgCtx) {
         this.drawPageAndBorder(ctx);
       }
       if (!this.pg.annotationsHidden) {
@@ -467,10 +716,13 @@ export class PageInstance {
       }
     }
 
-    // Active stroke/shape preview
+    // Active stroke/shape preview (Catmull-Rom smooth rAF layer)
     if (this.drawState) {
       drawElement(ctx, this.drawState);
     }
+
+    // Interactive Solution Curtains overlay
+    this.drawCurtains(ctx);
 
     // Eraser trail feedback
     if (this.eraserPath && this.eraserPath.length > 1) {
@@ -538,12 +790,18 @@ export class PageInstance {
     ctx.shadowColor = 'rgba(0, 0, 0, 0.22)';
     ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 6;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(pe.x1, pe.y1, w, h);
+    drawBlankTemplate(ctx, pe.x1, pe.y1, w, h, this.pg.blankImage ? this.pg.blankTemplate || '' : '');
     ctx.restore();
 
     if (!this.pg.blankImage && this.pageImg && this.pageImg.complete && this.pageImg.naturalWidth > 0) {
-      ctx.drawImage(this.pageImg, pe.x1, pe.y1, w, h);
+      const cr = !this.pg.cropDisabled && this.pg.cropRect;
+      if (cr && cr.w > 0.2 && cr.h > 0.2) {
+        const iw = this.pageImg.naturalWidth;
+        const ih = this.pageImg.naturalHeight;
+        ctx.drawImage(this.pageImg, cr.x * iw, cr.y * ih, cr.w * iw, cr.h * ih, pe.x1, pe.y1, w, h);
+      } else {
+        ctx.drawImage(this.pageImg, pe.x1, pe.y1, w, h);
+      }
     }
 
     ctx.save();
@@ -810,8 +1068,31 @@ export class PageInstance {
     const ts = this.hooks.getToolState();
     const tool = ts.tool;
 
-    // On mobile in pan (Read/Scroll) mode, allow native smooth 1-finger vertical/horizontal scrolling!
-    if (tool === 'pan' && mode !== 'view' && e.pointerType === 'touch') {
+    // Unified Pointer State Machine: track active contacts for Palm Rejection & 2-finger gesture yield
+    this._activePointers.set(e.pointerId, e.pointerType || 'mouse');
+    if (e.pointerType === 'pen') {
+      this._penActive = true;
+    } else if (e.pointerType === 'touch') {
+      // Palm Rejection: ignore touch contacts while stylus pen is actively down
+      if (this._penActive) return;
+      // 2-finger pinch/pan gesture yield: cancel active stroke cleanly without leaving a dot
+      let touchCount = 0;
+      for (const type of this._activePointers.values()) {
+        if (type === 'touch') touchCount++;
+      }
+      if (touchCount >= 2 && !this._drawLocked) {
+        if (this.mode === 'draw-pen' || this.mode === 'draw-shape' || this.mode === 'curtain-draw') {
+          this.drawState = null;
+          this._curtainPreview = null;
+          this.mode = null;
+          this.scheduleRender();
+        }
+        return;
+      }
+    }
+
+    // On mobile in pan (Read/Scroll) mode, allow native smooth 1-finger scrolling unless Draw-Locked
+    if (tool === 'pan' && mode !== 'view' && e.pointerType === 'touch' && !this._drawLocked) {
       return;
     }
 
@@ -827,11 +1108,61 @@ export class PageInstance {
     const p = this.getPt(e);
     this._currentTool = tool;
 
+    // Interactive Solution Curtain tap-to-reveal check (Revision / View mode or non-curtain click)
+    const curtains = Array.isArray(this.pg.curtains) ? this.pg.curtains : [];
+    if (curtains.length > 0 && tool !== 'curtain' && (mode === 'view' || tool === 'select' || tool === 'pan')) {
+      const pe = this.pageElement;
+      const pw = Math.max(1, pe.x2 - pe.x1);
+      const ph = Math.max(1, pe.y2 - pe.y1);
+      for (let i = curtains.length - 1; i >= 0; i--) {
+        const c = curtains[i];
+        const rx = pe.x1 + c.x * pw;
+        const ry = pe.y1 + c.y * ph;
+        const rw = c.w * pw;
+        const rh = c.h * ph;
+        if (p.x >= rx && p.x <= rx + rw && p.y >= ry && p.y <= ry + rh) {
+          if (this._revealedCurtains.has(c.id)) {
+            this._revealedCurtains.delete(c.id);
+          } else {
+            this._revealedCurtains.add(c.id);
+            this.pg.curtainRevealedCount = (this.pg.curtainRevealedCount || 0) + 1;
+            this.saveMeta();
+          }
+          this.scheduleRender();
+          return;
+        }
+      }
+    }
+
     if (mode === 'view') {
       if (ts.laserMode === 'pointer') return;
       this.mode = 'laser';
       this.laserPoints = [{ x: p.x, y: p.y, t: performance.now() }];
       this.startLaserAnim();
+      return;
+    }
+
+    if (tool === 'curtain') {
+      const pe = this.pageElement;
+      const pw = Math.max(1, pe.x2 - pe.x1);
+      const ph = Math.max(1, pe.y2 - pe.y1);
+      // Check delete button (×) on existing curtains
+      for (let i = curtains.length - 1; i >= 0; i--) {
+        const c = curtains[i];
+        const rx = pe.x1 + c.x * pw;
+        const ry = pe.y1 + c.y * ph;
+        const rw = c.w * pw;
+        if (Math.hypot(p.x - (rx + rw - 11), p.y - (ry + 11)) <= 14) {
+          this.pg.curtains.splice(i, 1);
+          this._revealedCurtains.delete(c.id);
+          this.saveMeta();
+          this.scheduleRender();
+          return;
+        }
+      }
+      this.mode = 'curtain-draw';
+      this._curtainPreview = { x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      this.scheduleRender();
       return;
     }
 
@@ -947,9 +1278,10 @@ export class PageInstance {
 
     if (tool === 'pen' || tool === 'highlighter') {
       this.mode = 'draw-pen';
+      const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0;
       this.drawState = {
         type: tool,
-        points: [{ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 }],
+        points: [{ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10, t: Math.round(performance.now()), ...(pressure ? { p: Number(pressure.toFixed(2)) } : {}) }],
         color: ts.color,
         width: tool === 'highlighter' ? ts.strokeWidth * 5 : ts.strokeWidth,
         opacity: tool === 'highlighter' ? 0.38 : 1,
@@ -1047,12 +1379,26 @@ export class PageInstance {
       return;
     }
 
+    if (this.mode === 'curtain-draw' && this._curtainPreview) {
+      this._curtainPreview.x2 = p.x;
+      this._curtainPreview.y2 = p.y;
+      this.scheduleRender();
+      return;
+    }
+
     if (this.mode === 'draw-pen') {
+      if (this._penActive && e.pointerType === 'touch') return;
       const pts = this.drawState.points;
       const last = pts[pts.length - 1];
-      // Smart point decimation keeps curves smooth & sync payloads tiny
-      if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 1.6) {
-        pts.push({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+      // Smart point decimation keeps Catmull-Rom curves silky & sync payloads tiny
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 1.4) {
+        const pressure = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0;
+        pts.push({
+          x: Math.round(p.x * 10) / 10,
+          y: Math.round(p.y * 10) / 10,
+          t: Math.round(performance.now()),
+          ...(pressure ? { p: Number(pressure.toFixed(2)) } : {}),
+        });
         this.scheduleRender();
       }
       return;
@@ -1170,6 +1516,9 @@ export class PageInstance {
   }
 
   onUp(e) {
+    this._activePointers.delete(e.pointerId);
+    if (e.pointerType === 'pen') this._penActive = false;
+
     const m = this.mode;
     const tool = this._currentTool;
     this.mode = null;
@@ -1179,6 +1528,32 @@ export class PageInstance {
     } catch (_) {}
 
     if (m === 'pan' || m === 'laser') return;
+
+    if (m === 'curtain-draw' && this._curtainPreview) {
+      const cp = this._curtainPreview;
+      this._curtainPreview = null;
+      const pe = this.pageElement;
+      const pw = Math.max(1, pe.x2 - pe.x1);
+      const ph = Math.max(1, pe.y2 - pe.y1);
+      const x1 = Math.max(pe.x1, Math.min(cp.x1, cp.x2));
+      const y1 = Math.max(pe.y1, Math.min(cp.y1, cp.y2));
+      const x2 = Math.min(pe.x2, Math.max(cp.x1, cp.x2));
+      const y2 = Math.min(pe.y2, Math.max(cp.y1, cp.y2));
+      if (x2 - x1 >= 18 && y2 - y1 >= 14) {
+        if (!Array.isArray(this.pg.curtains)) this.pg.curtains = [];
+        this.pg.curtains.push({
+          id: 'cur_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          x: Number(((x1 - pe.x1) / pw).toFixed(4)),
+          y: Number(((y1 - pe.y1) / ph).toFixed(4)),
+          w: Number(((x2 - x1) / pw).toFixed(4)),
+          h: Number(((y2 - y1) / ph).toFixed(4)),
+        });
+        this.saveMeta();
+        if (this.hooks.onToast) this.hooks.onToast('Solution Curtain added', 'success');
+      }
+      this.scheduleRender();
+      return;
+    }
 
     if (m === 'draw-pen' || m === 'draw-shape') {
       if (this.drawState) {

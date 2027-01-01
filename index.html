@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.json"/>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,user-scalable=yes,viewport-fit=cover"/>
-  <meta name="theme-color" content="#0b0f17"/>
+  <meta name="theme-color" content="#000000"/>
   <meta name="mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-capable" content="yes"/>
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
@@ -50,6 +50,7 @@
         <div id="homeStatsMeta" class="dashMeta">Loading workspace…</div>
       </div>
       <div class="dashActions">
+        <button id="btnRevPackHome" type="button" title="Export Mistakes / Starred Revision PDF Pack"></button>
         <button id="btnExportBackup" type="button"></button>
         <button id="btnImportBackup" type="button"></button>
         <button id="btnNewFolder" type="button"></button>
@@ -133,12 +134,14 @@
       <button id="btnFitMode" class="only-mobile" type="button" title="Switch between full-width PDF view and JEE margin space"></button>
       <div class="topSep only-desktop"></div>
       <button id="btnUploadDoc" type="button" title="Upload PDF or images"></button>
+      <button id="btnBlankTemplateDoc" class="only-desktop" type="button" title="Insert procedural blank page"></button>
+      <button id="btnRevPackDoc" type="button" title="Revision Pack PDF Export (Mistakes / Starred / Tags)"></button>
       <button id="btnExportPdf" type="button" title="Export PDF"></button>
       <button id="toolbarToggle" class="btn-icon only-desktop" type="button" title="Toggle Toolbar"></button>
       <button id="btnPresent" class="only-desktop" type="button"></button>
       <button id="btnViewMode" class="only-desktop" type="button"></button>
       <button id="docShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
-      <button id="docThemeBtn" class="btn-ghost btn-icon" type="button" title="Toggle Theme"></button>
+      <button id="docThemeBtn" class="btn-ghost btn-icon" type="button" title="Cycle Theme (Dark / OLED / Light)"></button>
     </div>
   </div>
 
@@ -171,6 +174,8 @@
       <button class="toolBtn textGlyph" data-tool="text" title="Text (T)" type="button">T</button>
       <button class="toolBtn" data-tool="sticky" title="Sticky Note (N)" type="button"></button>
       <button class="toolBtn" data-tool="image" title="Insert Image" type="button"></button>
+      <button class="toolBtn" data-tool="curtain" title="Solution Curtain Mask (M)" type="button"></button>
+      <button class="toolBtn" id="drawLockBtn" title="Draw-Lock & Palm Rejection (touch-action: none)" type="button"></button>
     </div>
     <div class="toolSep"></div>
     <div class="toolGroup colorWrap">
@@ -253,6 +258,13 @@
       <button id="navInstallBtn" class="sheetActBtn" type="button" hidden></button>
     </div>
 
+    <div class="sheetActionsRow sheetActionsRowCompact">
+      <button id="navRevPackBtn" class="sheetActBtn" type="button"></button>
+      <button id="navBlankPageBtn" class="sheetActBtn" type="button"></button>
+      <button id="navAutoTrimBtn" class="sheetActBtn" type="button"></button>
+      <button id="navEyeComfortBtn" class="sheetActBtn" type="button"></button>
+    </div>
+
     <div class="sheetSectionLabel">Tag this screenshot</div>
     <div id="navTagRow" class="sheetTagRow">
       <button class="sheetTagBtn" data-tag="" type="button">None</button>
@@ -318,7 +330,7 @@
       <div class="cloudAvatar" id="cloudAvatar">A</div>
       <div class="cloudAccountMeta">
         <div id="cloudUserName" class="cloudUserName">Account</div>
-        <div id="cloudUserEmail" class="cloudUserEmail">anasmemon2361@gmail.com</div>
+        <div id="cloudUserEmail" class="cloudUserEmail">Signed in</div>
       </div>
       <button id="btnCloudSignOut" type="button">Sign Out</button>
     </div>
@@ -330,7 +342,7 @@
         </svg>
         <span>Sign in with Google</span>
       </button>
-      <div class="cloudHintText">Restricted to <strong>anasmemon2361@gmail.com</strong></div>
+      <div class="cloudHintText">Authorized workspace account only</div>
     </div>
 
     <div class="modalActions">
@@ -339,7 +351,7 @@
   </div>
 </div>
 
-<!-- PRIVATE GOOGLE SIGN-IN GATE (Only anasmemon2361@gmail.com) -->
+<!-- PRIVATE GOOGLE SIGN-IN GATE -->
 <div id="googleGate" class="googleGate open" aria-hidden="false">
   <div class="googleGateCard" role="dialog" aria-modal="true" aria-labelledby="googleGateTitle">
     <div class="googleBrandRow">
@@ -347,7 +359,7 @@
       <span class="googleBrandName">CODE BREAKER</span>
     </div>
     <h1 id="googleGateTitle" class="googleGateTitle">Sign in to sync your workspace</h1>
-    <p class="googleGateSub">Sign in once with your Google account to load every document &amp; screenshot instantly on PC and phone.</p>
+    <p class="googleGateSub">Sign in once with your authorized Google account to load every document &amp; screenshot instantly on PC and phone.</p>
     <button id="btnGateGoogleSignIn" class="btn-primary googleBtn googleGateBtn" type="button">
       <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
         <path fill="#fff" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81z"/>
@@ -355,7 +367,7 @@
       <span>Continue with Google</span>
     </button>
     <div id="googleGateError" class="googleGateError" role="alert" style="display:none"></div>
-    <div class="googleGateFoot">Private access · anasmemon2361@gmail.com only</div>
+    <div class="googleGateFoot">Private workspace · Verified access required</div>
   </div>
 </div>
 
@@ -428,9 +440,10 @@
   <span>Drop PDF or images to add pages</span>
 </div>
 
-<!-- FULLSCREEN EDGE-TO-EDGE REVISION VIEWER -->
-<div id="revisionViewer" class="rvOverlay" aria-hidden="true" role="dialog" aria-label="Fullscreen screenshot viewer">
+<!-- FULLSCREEN EDGE-TO-EDGE REVISION VIEWER / SPRINT DECK -->
+<div id="revisionViewer" class="rvOverlay" aria-hidden="true" role="dialog" aria-label="Fullscreen screenshot revision deck">
   <div id="rvStage" class="rvStage">
+    <div class="rvProgressTrack"><div id="rvProgressBar" class="rvProgressBar"></div></div>
     <div id="rvViewport" class="rvViewport">
       <div id="rvTrack" class="rvTrack"></div>
     </div>
@@ -439,16 +452,30 @@
       <button id="rvCloseBtn" class="rvIconBtn" type="button" aria-label="Close fullscreen viewer"></button>
       <div class="rvCounterWrap">
         <span id="rvPageCounter" class="rvPageCounter">1 / 1</span>
+        <span id="rvRoundBadge" class="rvRoundBadge">R0</span>
+        <span id="rvTimerBadge" class="rvTimerBadge" title="Elapsed Recall Timer (turns amber at 120s)">00:00</span>
         <span id="rvTagBadge" class="rvTagBadge" hidden></span>
       </div>
       <div class="rvTopRight">
+        <button id="rvWeakToggleBtn" class="rvIconBtn" type="button" title="Toggle Weak-First Smart Queue" aria-label="Weak-first queue"></button>
+        <button id="rvNightBtn" class="rvIconBtn" type="button" title="Selective Night Invert (keeps pen colors accurate)" aria-label="Night invert"></button>
         <button id="rvStarBtn" class="rvIconBtn" type="button" aria-label="Star screenshot"></button>
       </div>
     </header>
 
+    <div id="rvConfidenceBar" class="rvConfidenceBar" aria-label="Rate recall confidence">
+      <button class="rvConfBtn conf-red" data-conf="1" type="button" title="Forgot (1)"><span>1</span> Forgot</button>
+      <button class="rvConfBtn conf-yellow" data-conf="2" type="button" title="Shaky (2)"><span>2</span> Shaky</button>
+      <button class="rvConfBtn conf-green" data-conf="3" type="button" title="Mastered (3)"><span>3</span> Mastered</button>
+    </div>
+
+    <div id="rvFilmstrip" class="rvFilmstrip" hidden aria-label="Thumbnail scrubber"></div>
+
     <footer class="rvBottomBar" aria-label="Viewer controls">
       <button id="rvPrevBtn" class="rvCtrlBtn" type="button" aria-label="Previous screenshot"></button>
       <button id="rvRotateBtn" class="rvCtrlBtn" type="button" aria-label="Toggle landscape rotation"></button>
+      <button id="rvSplitZoomBtn" class="rvCtrlBtn" type="button" title="16:9 Split Zoom (Full / Left / Right)" aria-label="Split zoom"></button>
+      <button id="rvFilmstripBtn" class="rvCtrlBtn" type="button" title="Toggle filmstrip scrubber" aria-label="Filmstrip"></button>
       <button id="rvWakeBtn" class="rvCtrlBtn" type="button" aria-label="Keep screen awake"></button>
       <button id="rvZoomResetBtn" class="rvCtrlBtn rvZoomPill" type="button" aria-label="Reset zoom" hidden>1×</button>
       <button id="rvNavBtn" class="rvCtrlBtn" type="button" aria-label="Open page navigator"></button>
@@ -456,6 +483,107 @@
     </footer>
   </div>
 </div>
+
+<!-- FLOATING 1-TAP MOBILE CLIPBOARD PASTE BUTTON -->
+<button id="mobilePasteFab" class="mobilePasteFab only-mobile" type="button" title="Paste screenshot from clipboard" aria-label="Paste screenshot from clipboard" hidden></button>
+
+<!-- PROCEDURAL BLANK PAGE TEMPLATE PICKER MODAL -->
+<div id="blankTemplateModal" class="modalBackdrop" aria-hidden="true">
+  <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="blankTplTitle">
+    <div class="modalHeader">
+      <h2 id="blankTplTitle">Insert Blank Page</h2>
+      <button id="blankTplClose" class="btn-ghost btn-icon" type="button" aria-label="Close"></button>
+    </div>
+    <p class="modalBody">Procedural vector templates stay razor-sharp at 400% zoom:</p>
+    <div class="tplGrid">
+      <button class="tplCard" data-tpl="dotted-dark" type="button">
+        <span class="tplPreview tpl-dotted-dark"></span>
+        <strong>Eduniti Dark Dotted</strong>
+        <span>OLED dot matrix</span>
+      </button>
+      <button class="tplCard" data-tpl="grid" type="button">
+        <span class="tplPreview tpl-grid"></span>
+        <strong>Engineering Grid</strong>
+        <span>Minor &amp; major graph</span>
+      </button>
+      <button class="tplCard" data-tpl="cornell" type="button">
+        <span class="tplPreview tpl-cornell"></span>
+        <strong>Cornell Ruled</strong>
+        <span>Cue margin &amp; summary</span>
+      </button>
+      <button class="tplCard" data-tpl="" type="button">
+        <span class="tplPreview tpl-plain"></span>
+        <strong>Classic White</strong>
+        <span>Clean sheet</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ANDROID WEB SHARE TARGET INTAKE MODAL -->
+<div id="shareImportModal" class="modalBackdrop" aria-hidden="true">
+  <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="shareImportTitle">
+    <div class="modalHeader">
+      <h2 id="shareImportTitle">Add Shared Screenshots</h2>
+      <button id="shareImportClose" class="btn-ghost btn-icon" type="button" aria-label="Close"></button>
+    </div>
+    <div id="shareImportPreview" class="sharePreviewRow"></div>
+    <div class="modalField">
+      <label for="shareTargetDocSelect">Choose destination document</label>
+      <select id="shareTargetDocSelect" class="modalInput"></select>
+    </div>
+    <div class="modalActions">
+      <button id="shareImportCancel" type="button">Discard</button>
+      <button id="shareImportConfirm" class="btn-primary" type="button">Add to Document</button>
+    </div>
+  </div>
+</div>
+
+<!-- ALL-MISTAKES / STARRED REVISION PACK PDF EXPORT MODAL -->
+<div id="revPdfModal" class="modalBackdrop" aria-hidden="true">
+  <div class="modalCard" role="dialog" aria-modal="true" aria-labelledby="revPdfTitle">
+    <div class="modalHeader">
+      <h2 id="revPdfTitle">Revision Pack PDF Export</h2>
+      <button id="revPdfClose" class="btn-ghost btn-icon" type="button" aria-label="Close"></button>
+    </div>
+    <div class="modalField">
+      <label for="revPdfScope">Scope</label>
+      <select id="revPdfScope" class="modalInput">
+        <option value="doc">Current Document</option>
+        <option value="folder">Current Folder</option>
+        <option value="all">Entire Workspace</option>
+      </select>
+    </div>
+    <div class="modalField">
+      <label>Include pages</label>
+      <div class="revPdfChips" id="revPdfFilterChips">
+        <button type="button" class="revChip active" data-rfilter="weak">Weak / Red &amp; Yellow</button>
+        <button type="button" class="revChip" data-rfilter="starred">Starred</button>
+        <button type="button" class="revChip" data-rfilter="Mistake">Mistake</button>
+        <button type="button" class="revChip" data-rfilter="Doubt">Doubt</button>
+        <button type="button" class="revChip" data-rfilter="Formula">Formula</button>
+        <button type="button" class="revChip" data-rfilter="PYQ">PYQ</button>
+        <button type="button" class="revChip" data-rfilter="Revise">Revise</button>
+        <button type="button" class="revChip" data-rfilter="all">All Pages</button>
+      </div>
+    </div>
+    <div class="modalField">
+      <label for="revPdfLayout">Layout</label>
+      <select id="revPdfLayout" class="modalInput">
+        <option value="2up">2-up Compact Stacked (Print / WhatsApp)</option>
+        <option value="1up">1-up Crisp Full Page</option>
+      </select>
+    </div>
+    <div id="revPdfMatchCount" class="dashMeta" style="margin-bottom:10px">Calculating matching pages…</div>
+    <div class="modalActions">
+      <button id="revPdfCancel" type="button">Cancel</button>
+      <button id="revPdfExportBtn" class="btn-primary" type="button">Generate PDF</button>
+    </div>
+  </div>
+</div>
+
+<!-- EYE COMFORT WARMTH & DIMMER OVERLAY (pointer-events: none) -->
+<div id="eyeComfortOverlay" class="eyeComfortOverlay" aria-hidden="true"></div>
 
 <!-- iOS SAFARI ADD TO HOME SCREEN GUIDE -->
 <div id="iosInstallModal" class="modalBackdrop" aria-hidden="true">

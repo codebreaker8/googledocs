@@ -1,215 +1,261 @@
 'use strict';
 
-const V2_DB_NAME = 'codebreaker_db_v2';
-const V2_VERSION = 1;
-const LEGACY_DB_NAME = 'annotator_pro';
-
-let _dbPromise = null;
-
-function openV2() {
-  if (_dbPromise) return _dbPromise;
-  _dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(V2_DB_NAME, V2_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
-      if (!db.objectStoreNames.contains('folders')) db.createObjectStore('folders', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('docs')) db.createObjectStore('docs', { keyPath: 'id' });
-      if (!db.objectStoreNames.contains('pages')) db.createObjectStore('pages', { keyPath: 'key' });
-      if (!db.objectStoreNames.contains('elements')) db.createObjectStore('elements', { keyPath: 'key' });
-      if (!db.objectStoreNames.contains('images')) db.createObjectStore('images', { keyPath: 'key' });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => {
-      _dbPromise = null;
-      reject(req.error);
-    };
-  });
-  return _dbPromise;
-}
-
-function pageKey(docId, pageId) {
-  return `${docId}::${pageId}`;
-}
-
-function txDone(tx) {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
-  });
-}
-
-function reqPromise(req) {
-  return new Promise((resolve, reject) => {
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
+import {
+  openV3,
+  pageKey,
+  reqPromise,
+  txDone,
+  getMetaV3,
+  putMetaV3,
+  putBlobDeduplicated,
+  getBlobByHash,
+  appendOutboxOp,
+  migrateToV3IfNeeded,
+} from './db-sync.js';
 
 export async function getMeta(key) {
-  const db = await openV2();
-  const tx = db.transaction('meta', 'readonly');
-  return reqPromise(tx.objectStore('meta').get(key));
+  return getMetaV3(key);
 }
 
 export async function putMeta(key, value) {
-  const db = await openV2();
-  const tx = db.transaction('meta', 'readwrite');
-  tx.objectStore('meta').put(value, key);
-  return txDone(tx);
+  return putMetaV3(key, value);
 }
 
 export async function putFolder(folder) {
-  const db = await openV2();
+  const db = await openV3();
   const tx = db.transaction('folders', 'readwrite');
   tx.objectStore('folders').put(folder);
-  return txDone(tx);
+  await txDone(tx);
+  appendOutboxOp({ type: 'PUT_FOLDER', entityId: folder.id, payload: folder, updatedAt: folder.updatedAt || Date.now() });
 }
 
 export async function deleteFolderLocal(folderId) {
-  const db = await openV2();
+  const db = await openV3();
   const tx = db.transaction('folders', 'readwrite');
   tx.objectStore('folders').delete(folderId);
-  return txDone(tx);
+  await txDone(tx);
+  appendOutboxOp({ type: 'DELETE_FOLDER', entityId: folderId, payload: { folderId } });
 }
 
 export async function putDocMeta(docMeta) {
-  const db = await openV2();
+  const db = await openV3();
   const tx = db.transaction('docs', 'readwrite');
   tx.objectStore('docs').put(docMeta);
-  return txDone(tx);
+  await txDone(tx);
+  appendOutboxOp({ type: 'PUT_DOC', entityId: docMeta.id, docId: docMeta.id, payload: docMeta, updatedAt: docMeta.updatedAt || Date.now() });
 }
 
 export async function deleteDocLocal(docId, pageIds = []) {
-  const db = await openV2();
-  const tx = db.transaction(['docs', 'pages', 'elements', 'images'], 'readwrite');
+  const db = await openV3();
+  const tx = db.transaction(['docs', 'pages'], 'readwrite');
   tx.objectStore('docs').delete(docId);
   for (const pid of pageIds) {
-    const k = pageKey(docId, pid);
-    tx.objectStore('pages').delete(k);
-    tx.objectStore('elements').delete(k);
-    tx.objectStore('images').delete(k);
+    tx.objectStore('pages').delete(pageKey(docId, pid));
   }
-  return txDone(tx);
+  await txDone(tx);
+  appendOutboxOp({ type: 'DELETE_DOC', entityId: docId, docId, payload: { docId } });
 }
 
-export async function putPageMeta(docId, pageMeta) {
-  const db = await openV2();
+export async function putPageMeta(docId, pageMeta, opType = 'UPDATE_PAGE_META') {
+  const db = await openV3();
+  const k = pageKey(docId, pageMeta.id);
   const tx = db.transaction('pages', 'readwrite');
-  tx.objectStore('pages').put({ key: pageKey(docId, pageMeta.id), docId, ...pageMeta });
-  return txDone(tx);
+  const store = tx.objectStore('pages');
+  const existing = (await reqPromise(store.get(k))) || {};
+  const merged = {
+    ...existing,
+    key: k,
+    docId,
+    id: pageMeta.id,
+    width: pageMeta.width ?? existing.width ?? 800,
+    height: pageMeta.height ?? existing.height ?? 1131,
+    blobHash: pageMeta.blobHash ?? pageMeta.imageHash ?? existing.blobHash ?? '',
+    blankImage: pageMeta.blankImage !== undefined ? !!pageMeta.blankImage : !!existing.blankImage,
+    blankTemplate: pageMeta.blankTemplate !== undefined ? pageMeta.blankTemplate : existing.blankTemplate || '',
+    cropRect: pageMeta.cropRect !== undefined ? pageMeta.cropRect : existing.cropRect || null,
+    annotationsHidden:
+      pageMeta.annotationsHidden !== undefined ? !!pageMeta.annotationsHidden : !!existing.annotationsHidden,
+    starred: pageMeta.starred !== undefined ? !!pageMeta.starred : !!existing.starred,
+    tag: pageMeta.tag !== undefined ? pageMeta.tag : existing.tag || '',
+    pageElement: pageMeta.pageElement !== undefined ? pageMeta.pageElement : existing.pageElement || null,
+    curtains: Array.isArray(pageMeta.curtains) ? pageMeta.curtains : Array.isArray(existing.curtains) ? existing.curtains : [],
+    revCount: pageMeta.revCount !== undefined ? Number(pageMeta.revCount) || 0 : Number(existing.revCount) || 0,
+    confidence: pageMeta.confidence !== undefined ? Number(pageMeta.confidence) || 0 : Number(existing.confidence) || 0,
+    lastReviewedAt:
+      pageMeta.lastReviewedAt !== undefined ? Number(pageMeta.lastReviewedAt) || 0 : Number(existing.lastReviewedAt) || 0,
+    curtainRevealedCount:
+      pageMeta.curtainRevealedCount !== undefined
+        ? Number(pageMeta.curtainRevealedCount) || 0
+        : Number(existing.curtainRevealedCount) || 0,
+    elements: Array.isArray(existing.elements) ? existing.elements : [],
+    elementsUpdatedAt: existing.elementsUpdatedAt || 0,
+    updatedAt: pageMeta.updatedAt || Date.now(),
+  };
+  store.put(merged);
+  await txDone(tx);
+  appendOutboxOp({
+    type: opType,
+    entityId: k,
+    docId,
+    pageId: pageMeta.id,
+    payload: {
+      starred: merged.starred,
+      tag: merged.tag,
+      blankTemplate: merged.blankTemplate,
+      cropRect: merged.cropRect,
+      curtains: merged.curtains,
+      revCount: merged.revCount,
+      confidence: merged.confidence,
+      lastReviewedAt: merged.lastReviewedAt,
+      curtainRevealedCount: merged.curtainRevealedCount,
+      annotationsHidden: merged.annotationsHidden,
+      pageElement: merged.pageElement,
+    },
+    updatedAt: merged.updatedAt,
+  });
 }
 
 export async function putPageElements(docId, pageId, elements, updatedAt = Date.now()) {
-  const db = await openV2();
-  const tx = db.transaction('elements', 'readwrite');
+  const db = await openV3();
+  const k = pageKey(docId, pageId);
   const clean = (elements || []).map((el) => {
     const copy = { ...el };
     delete copy._img;
     return copy;
   });
-  tx.objectStore('elements').put({
-    key: pageKey(docId, pageId),
+  const tx = db.transaction('pages', 'readwrite');
+  const store = tx.objectStore('pages');
+  const existing = (await reqPromise(store.get(k))) || { key: k, docId, id: pageId };
+  store.put({
+    ...existing,
+    elements: clean,
+    elementsUpdatedAt: updatedAt,
+    updatedAt: Math.max(existing.updatedAt || 0, updatedAt),
+  });
+  await txDone(tx);
+  appendOutboxOp({
+    type: 'ADD_STROKE',
+    entityId: k,
     docId,
     pageId,
-    elements: clean,
+    payload: { count: clean.length },
     updatedAt,
   });
-  return txDone(tx);
 }
 
 export async function putPageImage(docId, pageId, baseDataUrl, width, height, hash = '') {
-  const db = await openV2();
+  const db = await openV3();
   const k = pageKey(docId, pageId);
-  let resolvedHash = hash;
-  if (!resolvedHash && baseDataUrl) {
-    try {
-      const readTx = db.transaction('images', 'readonly');
-      const existing = await reqPromise(readTx.objectStore('images').get(k));
-      if (existing && existing.hash && existing.baseDataUrl === baseDataUrl) {
-        resolvedHash = existing.hash;
-      }
-    } catch (_) {}
+  let blobHash = hash && hash.length >= 32 ? hash : '';
+  if (baseDataUrl) {
+    const stored = await putBlobDeduplicated({
+      dataUrl: baseDataUrl,
+      blobHash,
+      width: width || 800,
+      height: height || 1131,
+    });
+    blobHash = stored.blobHash;
   }
-  const tx = db.transaction('images', 'readwrite');
-  tx.objectStore('images').put({
-    key: k,
-    docId,
-    pageId,
-    baseDataUrl: baseDataUrl || null,
-    width: width || 800,
-    height: height || 1131,
-    hash: resolvedHash || '',
+  const tx = db.transaction('pages', 'readwrite');
+  const store = tx.objectStore('pages');
+  const existing = (await reqPromise(store.get(k))) || { key: k, docId, id: pageId };
+  const now = Date.now();
+  store.put({
+    ...existing,
+    blobHash,
+    width: width || existing.width || 800,
+    height: height || existing.height || 1131,
+    updatedAt: Math.max(existing.updatedAt || 0, now),
   });
-  return txDone(tx);
+  await txDone(tx);
+  if (blobHash) {
+    appendOutboxOp({
+      type: 'ADD_PAGE',
+      entityId: k,
+      docId,
+      pageId,
+      payload: { blobHash, width: width || 800, height: height || 1131 },
+      updatedAt: now,
+    });
+  }
+  return blobHash;
 }
 
 export async function deletePageLocal(docId, pageId) {
-  const db = await openV2();
+  const db = await openV3();
   const k = pageKey(docId, pageId);
-  const tx = db.transaction(['pages', 'elements', 'images'], 'readwrite');
+  const tx = db.transaction('pages', 'readwrite');
   tx.objectStore('pages').delete(k);
-  tx.objectStore('elements').delete(k);
-  tx.objectStore('images').delete(k);
-  return txDone(tx);
+  await txDone(tx);
+  appendOutboxOp({ type: 'DELETE_PAGE', entityId: k, docId, pageId, payload: { docId, pageId } });
 }
 
 export async function getPageImage(docId, pageId) {
-  const db = await openV2();
-  const tx = db.transaction('images', 'readonly');
-  return reqPromise(tx.objectStore('images').get(pageKey(docId, pageId)));
+  const db = await openV3();
+  const tx = db.transaction('pages', 'readonly');
+  const pg = await reqPromise(tx.objectStore('pages').get(pageKey(docId, pageId)));
+  if (!pg || !pg.blobHash) return null;
+  const blob = await getBlobByHash(pg.blobHash);
+  if (!blob) return null;
+  return {
+    key: pg.key,
+    docId,
+    pageId,
+    baseDataUrl: blob.dataUrl || null,
+    width: pg.width || blob.width || 800,
+    height: pg.height || blob.height || 1131,
+    hash: pg.blobHash,
+  };
 }
 
 export async function loadAllLocal() {
-  await migrateLegacyIfNeeded();
-  const db = await openV2();
-  const tx = db.transaction(['meta', 'folders', 'docs', 'pages', 'elements', 'images'], 'readonly');
+  await migrateToV3IfNeeded();
+  const db = await openV3();
+  const tx = db.transaction(['meta', 'folders', 'docs', 'pages', 'blobs'], 'readonly');
 
-  const [theme, toolState, room, folders, docs, pages, elements, images] = await Promise.all([
+  const [theme, toolState, room, folders, docs, pages, blobs] = await Promise.all([
     reqPromise(tx.objectStore('meta').get('theme')),
     reqPromise(tx.objectStore('meta').get('toolState')),
     reqPromise(tx.objectStore('meta').get('room')),
     reqPromise(tx.objectStore('folders').getAll()),
     reqPromise(tx.objectStore('docs').getAll()),
     reqPromise(tx.objectStore('pages').getAll()),
-    reqPromise(tx.objectStore('elements').getAll()),
-    reqPromise(tx.objectStore('images').getAll()),
+    reqPromise(tx.objectStore('blobs').getAll()),
   ]);
+
+  const blobMap = new Map();
+  for (const b of blobs || []) blobMap.set(b.blobHash, b);
 
   const pageMap = new Map();
   for (const p of pages || []) pageMap.set(p.key, p);
-
-  const elMap = new Map();
-  const elTsMap = new Map();
-  for (const e of elements || []) {
-    elMap.set(e.key, e.elements || []);
-    elTsMap.set(e.key, e.updatedAt || 0);
-  }
-
-  const imgMap = new Map();
-  for (const im of images || []) imgMap.set(im.key, im);
 
   const hydratedDocs = (docs || []).map((doc) => {
     const order = Array.isArray(doc.pageOrder) ? doc.pageOrder : [];
     const seen = new Set();
     const hydrateOne = (pm) => {
-      const k = pageKey(doc.id, pm.id);
-      const im = imgMap.get(k);
+      const blob = pm.blobHash ? blobMap.get(pm.blobHash) : null;
       return {
         id: pm.id,
-        width: pm.width || (im && im.width) || 800,
-        height: pm.height || (im && im.height) || 1131,
+        width: pm.width || (blob && blob.width) || 800,
+        height: pm.height || (blob && blob.height) || 1131,
         blankImage: !!pm.blankImage,
+        blankTemplate: pm.blankTemplate || '',
+        cropRect: pm.cropRect || null,
         annotationsHidden: !!pm.annotationsHidden,
         starred: !!pm.starred,
         tag: pm.tag || '',
         pageElement: pm.pageElement || null,
+        curtains: Array.isArray(pm.curtains) ? pm.curtains : [],
+        revCount: Number(pm.revCount) || 0,
+        confidence: Number(pm.confidence) || 0,
+        lastReviewedAt: Number(pm.lastReviewedAt) || 0,
+        curtainRevealedCount: Number(pm.curtainRevealedCount) || 0,
         updatedAt: pm.updatedAt || 0,
-        elementsUpdatedAt: elTsMap.get(k) || 0,
-        elements: Array.isArray(elMap.get(k)) ? elMap.get(k) : [],
-        baseDataUrl: im ? im.baseDataUrl : null,
-        imageHash: im ? im.hash || '' : '',
+        elementsUpdatedAt: pm.elementsUpdatedAt || 0,
+        elements: Array.isArray(pm.elements) ? pm.elements : [],
+        baseDataUrl: blob ? blob.dataUrl : null,
+        imageHash: pm.blobHash || '',
+        blobHash: pm.blobHash || '',
       };
     };
     const hydratedPages = [];
@@ -220,7 +266,6 @@ export async function loadAllLocal() {
       seen.add(pid);
       hydratedPages.push(hydrateOne(pm));
     }
-    // Recover any pages stored for this doc that arrived out-of-order before doc.pageOrder updated
     for (const pm of pages || []) {
       if (pm && pm.docId === doc.id && !seen.has(pm.id)) {
         seen.add(pm.id);
@@ -244,28 +289,26 @@ export async function loadAllLocal() {
 }
 
 export async function clearAllLocalData() {
-  const db = await openV2();
-  const tx = db.transaction(['folders', 'docs', 'pages', 'elements', 'images'], 'readwrite');
+  const db = await openV3();
+  const tx = db.transaction(['folders', 'docs', 'pages', 'blobs', 'outbox_ops'], 'readwrite');
   tx.objectStore('folders').clear();
   tx.objectStore('docs').clear();
   tx.objectStore('pages').clear();
-  tx.objectStore('elements').clear();
-  tx.objectStore('images').clear();
+  tx.objectStore('blobs').clear();
+  tx.objectStore('outbox_ops').clear();
   return txDone(tx);
 }
 
 export async function saveFullSnapshotLocal(data) {
   await clearAllLocalData();
-  const db = await openV2();
-  const tx = db.transaction(['meta', 'folders', 'docs', 'pages', 'elements', 'images'], 'readwrite');
-  if (data.theme) tx.objectStore('meta').put(data.theme, 'theme');
-  if (data.toolState) tx.objectStore('meta').put(data.toolState, 'toolState');
-  for (const f of data.folders || []) {
-    tx.objectStore('folders').put(f);
-  }
+  const db = await openV3();
+  const mtx = db.transaction(['meta', 'folders', 'docs'], 'readwrite');
+  if (data.theme) mtx.objectStore('meta').put(data.theme, 'theme');
+  if (data.toolState) mtx.objectStore('meta').put(data.toolState, 'toolState');
+  for (const f of data.folders || []) mtx.objectStore('folders').put(f);
   for (const d of data.documents || []) {
     const pages = d.pages || [];
-    tx.objectStore('docs').put({
+    mtx.objectStore('docs').put({
       id: d.id,
       name: d.name,
       folderId: d.folderId || null,
@@ -275,80 +318,51 @@ export async function saveFullSnapshotLocal(data) {
       zoomLocked: !!d.zoomLocked,
       pageOrder: pages.map((p) => p.id),
     });
-    for (const p of pages) {
-      const k = pageKey(d.id, p.id);
-      tx.objectStore('pages').put({
-        key: k,
-        docId: d.id,
-        id: p.id,
-        width: p.width || 800,
-        height: p.height || 1131,
-        blankImage: !!p.blankImage,
-        annotationsHidden: !!p.annotationsHidden,
-        starred: !!p.starred,
-        tag: p.tag || '',
-        pageElement: p.pageElement || null,
-        updatedAt: p.updatedAt || Date.now(),
-      });
+  }
+  await txDone(mtx);
+
+  for (const d of data.documents || []) {
+    for (const p of d.pages || []) {
+      let blobHash = p.blobHash || (p.imageHash && p.imageHash.length >= 32 ? p.imageHash : '');
+      if (p.baseDataUrl) {
+        const stored = await putBlobDeduplicated({
+          dataUrl: p.baseDataUrl,
+          blobHash,
+          width: p.width || 800,
+          height: p.height || 1131,
+        });
+        blobHash = stored.blobHash;
+      }
       const cleanEls = (p.elements || []).map((el) => {
         const copy = { ...el };
         delete copy._img;
         return copy;
       });
-      tx.objectStore('elements').put({
-        key: k,
+      const wtx = db.transaction('pages', 'readwrite');
+      wtx.objectStore('pages').put({
+        key: pageKey(d.id, p.id),
         docId: d.id,
-        pageId: p.id,
-        elements: cleanEls,
-        updatedAt: p.updatedAt || Date.now(),
-      });
-      tx.objectStore('images').put({
-        key: k,
-        docId: d.id,
-        pageId: p.id,
-        baseDataUrl: p.baseDataUrl || null,
+        id: p.id,
         width: p.width || 800,
         height: p.height || 1131,
+        blobHash,
+        blankImage: !!p.blankImage,
+        blankTemplate: p.blankTemplate || '',
+        cropRect: p.cropRect || null,
+        annotationsHidden: !!p.annotationsHidden,
+        starred: !!p.starred,
+        tag: p.tag || '',
+        pageElement: p.pageElement || null,
+        curtains: Array.isArray(p.curtains) ? p.curtains : [],
+        revCount: Number(p.revCount) || 0,
+        confidence: Number(p.confidence) || 0,
+        lastReviewedAt: Number(p.lastReviewedAt) || 0,
+        curtainRevealedCount: Number(p.curtainRevealedCount) || 0,
+        elements: cleanEls,
+        elementsUpdatedAt: p.elementsUpdatedAt || p.updatedAt || Date.now(),
+        updatedAt: p.updatedAt || Date.now(),
       });
+      await txDone(wtx);
     }
-  }
-  return txDone(tx);
-}
-
-async function migrateLegacyIfNeeded() {
-  const already = await getMeta('migrated_v1');
-  if (already) return;
-
-  try {
-    const legacyDb = await new Promise((resolve, reject) => {
-      const req = indexedDB.open(LEGACY_DB_NAME, 1);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-      req.onupgradeneeded = () => {
-        // Fresh DB — no legacy data existed
-        req.result.createObjectStore('data');
-      };
-    });
-
-    if (!legacyDb.objectStoreNames.contains('data')) {
-      legacyDb.close();
-      await putMeta('migrated_v1', true);
-      return;
-    }
-
-    const tx = legacyDb.transaction('data', 'readonly');
-    const raw = await reqPromise(tx.objectStore('data').get('app'));
-    legacyDb.close();
-
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.documents)) {
-        await saveFullSnapshotLocal(parsed);
-      }
-    }
-    await putMeta('migrated_v1', true);
-  } catch (err) {
-    console.warn('Legacy migration skipped:', err);
-    await putMeta('migrated_v1', true);
   }
 }
