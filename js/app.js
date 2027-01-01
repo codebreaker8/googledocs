@@ -55,11 +55,12 @@ import {
   initJeeEngine,
   isSelectiveNightInvert,
   isAutoTrimEnabled,
-  getSortedViewerPages,
   syncViewerSlideUI,
-  startRecallTimer,
-  stopRecallTimer,
   resetViewerCurtainsSession,
+  resetQuickCompare,
+  applyThemeById,
+  normalizeTheme,
+  openThemeStudioModal,
 } from './jee-engine.js';
 
 if (window.pdfjsLib) {
@@ -129,7 +130,8 @@ let _rvIndex = 0;
 let _rvScale = 1;
 let _rvPanX = 0;
 let _rvPanY = 0;
-let _rvChromeHidden = false;
+let _rvChromeHidden = true;
+let _rvChromeAutoHideTimer = null;
 let _rvRotated = false;
 let _rvNativeFs = false;
 let _rvSlides = new Map(); // pageId -> { slide, inner, media, img, annotCanvas, crop }
@@ -289,28 +291,11 @@ function renderStaticIcons() {
 }
 
 function updateThemeUI() {
-  document.documentElement.dataset.theme = app.theme;
-  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeColorMeta) {
-    const color = app.theme === 'oled' ? '#000000' : app.theme === 'dark' ? '#0b0f17' : '#f5f7fa';
-    themeColorMeta.setAttribute('content', color);
-  }
-  const themeIcon = app.theme === 'oled' ? icon('oled') : app.theme === 'dark' ? icon('moon') : icon('sun');
-  const nextLabel = app.theme === 'dark' ? 'Switch to OLED Black' : app.theme === 'oled' ? 'Switch to Light' : 'Switch to Dark';
-  ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((id) => {
-    const el = $(id);
-    if (el) {
-      el.innerHTML = themeIcon;
-      el.title = nextLabel;
-    }
-  });
+  app.theme = applyThemeById(app.theme, { persist: false, notify: false });
 }
 
-async function toggleTheme() {
-  app.theme = app.theme === 'dark' ? 'oled' : app.theme === 'oled' ? 'light' : 'dark';
-  updateThemeUI();
-  await putMeta('theme', app.theme);
-  showToast(app.theme === 'oled' ? 'OLED Black (#000000)' : app.theme === 'dark' ? 'Dark Slate' : 'Light Mode');
+function toggleTheme() {
+  openThemeStudioModal();
 }
 
 function persistToolState() {
@@ -1430,12 +1415,29 @@ function updateViewerRotateUI() {
   btn.classList.toggle('active', active);
 }
 
+function scheduleViewerChromeAutoHide() {
+  clearTimeout(_rvChromeAutoHideTimer);
+  if (!_rvOpen || _rvChromeHidden) return;
+  _rvChromeAutoHideTimer = setTimeout(() => {
+    if (_rvOpen && !_rvChromeHidden) {
+      _rvChromeHidden = true;
+      updateViewerChromeUI();
+    }
+  }, 3500);
+}
+
 function updateViewerChromeUI() {
   const overlay = $('revisionViewer');
   if (!overlay) return;
   overlay.classList.toggle('chrome-hidden', _rvChromeHidden);
+  overlay.classList.toggle('controls-hidden', _rvChromeHidden);
   overlay.classList.toggle('is-rotated', _rvRotated);
   overlay.classList.toggle('night-invert', nightInvert);
+  if (_rvChromeHidden) {
+    clearTimeout(_rvChromeAutoHideTimer);
+  } else {
+    scheduleViewerChromeAutoHide();
+  }
 }
 
 function updateViewerZoomUI() {
@@ -1625,13 +1627,14 @@ function goToViewerIndex(nextIdx, animate = true) {
 function openRevisionViewer(pageId = null) {
   const doc = getCurrentDoc();
   if (!doc || doc.pages.length === 0) return;
-  const rawVisible = mobileStarredOnly
+  const visible = mobileStarredOnly
     ? doc.pages.map((pg, idx) => ({ pg, idx })).filter((x) => x.pg.starred)
     : doc.pages.map((pg, idx) => ({ pg, idx }));
-  const visible = getSortedViewerPages(rawVisible);
   if (visible.length === 0) return;
 
   resetViewerCurtainsSession();
+  resetQuickCompare();
+  clearTimeout(_rvChromeAutoHideTimer);
   _rvPages = visible;
   const targetId = pageId || activePageId || visible[0].pg.id;
   const foundIdx = visible.findIndex((x) => x.pg.id === targetId);
@@ -1639,7 +1642,7 @@ function openRevisionViewer(pageId = null) {
   _rvScale = 1;
   _rvPanX = 0;
   _rvPanY = 0;
-  _rvChromeHidden = false;
+  _rvChromeHidden = true;
   _rvSlides.clear();
 
   const track = $('rvTrack');
@@ -1721,7 +1724,6 @@ function openRevisionViewer(pageId = null) {
   layoutViewerSlides();
   hydrateViewerAround(_rvIndex);
   syncViewerSlideUI({ doc, pages: _rvPages, index: _rvIndex, slidesMap: _rvSlides });
-  startRecallTimer();
 
   if (_wakeLockWanted) acquireWakeLock(true);
   else updateWakeLockUI();
@@ -1729,7 +1731,8 @@ function openRevisionViewer(pageId = null) {
 
 async function closeRevisionViewer() {
   if (!_rvOpen) return;
-  stopRecallTimer();
+  clearTimeout(_rvChromeAutoHideTimer);
+  resetQuickCompare();
   const lastEntry = _rvPages[_rvIndex];
   const lastId = lastEntry ? lastEntry.pg.id : activePageId;
 
@@ -1743,7 +1746,7 @@ async function closeRevisionViewer() {
   clearTimeout(_rvSingleTapTimer);
 
   const overlay = $('revisionViewer');
-  overlay.classList.remove('open', 'is-rotated', 'chrome-hidden');
+  overlay.classList.remove('open', 'is-rotated', 'chrome-hidden', 'controls-hidden');
   overlay.setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
 
@@ -2301,6 +2304,16 @@ function makeDocCard(d) {
     sp.className = 'cardStarBadge';
     sp.textContent = ` · ★ ${starredCount}`;
     metaEl.appendChild(sp);
+  }
+  const savedPageId = lastPages && d.id ? lastPages[d.id] : null;
+  if (savedPageId && pageCount > 1) {
+    const savedIdx = (d.pages || []).findIndex((p) => p.id === savedPageId);
+    if (savedIdx >= 0) {
+      const rh = document.createElement('span');
+      rh.className = 'docResumeHint';
+      rh.textContent = `Page ${savedIdx + 1} / ${pageCount}`;
+      metaEl.appendChild(rh);
+    }
   }
   info.append(nameEl, metaEl);
   body.appendChild(info);
@@ -5207,7 +5220,7 @@ function bindUI() {
   initDragDrop();
 
   const local = await loadAllLocal();
-  app.theme = local.theme || 'dark';
+  app.theme = normalizeTheme(local.theme || 'obsidian');
   app.folders = local.folders || [];
   app.documents = (local.documents || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   if (local.toolState) Object.assign(toolState, local.toolState);
@@ -5250,6 +5263,7 @@ function bindUI() {
     closeNavSheet: closePageNavSheet,
     selectTool: setActiveTool,
     pushPageMeta,
+    onThemeChange: (id) => { app.theme = id; },
     insertBlankTemplatePage: async (template) => {
       const doc = getCurrentDoc();
       if (!doc) return showToast('Open a document first', 'error');

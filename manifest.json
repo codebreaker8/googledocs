@@ -2,10 +2,11 @@
   "id": "/",
   "name": "CODE BREAKER",
   "short_name": "CODEBREAKER",
-  "description": "Offline-first JEE screenshot, PDF, and active-recall revision workspace with Solution Curtains, spaced-recall rounds, stylus drawing, and instant cloud sync.",
+  "description": "Distraction-free screenshot, PDF, and document reader with Cinema Mode, 8 studio themes, Quick Compare, offline cache, and live cloud sync.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
   "orientation": "any",
   "theme_color": "#000000",
   "background_color": "#000000",
@@ -28,6 +29,20 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Open Workspace",
+      "short_name": "Workspace",
+      "url": "/",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Revision PDF Pack",
+      "short_name": "Rev PDF",
+      "url": "/?open=revpdf",
+      "icons": [{ "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ],
   "share_target": {

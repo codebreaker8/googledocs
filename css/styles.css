@@ -2955,36 +2955,334 @@ body.single-page.view-only #presentationBadge {
 }
 
 /* ==========================================================================
-   PRINCIPAL ARCHITECTURE UPGRADE: OLED BLACK, DUAL-LAYER & JEE SPRINT DECK
+   ELITE AESTHETIC STUDIO: 8 CURATED THEMES & ZERO-DISTRACTION CINEMA READER
    ========================================================================== */
 
+/* 1. Obsidian OLED (Pure pitch-black AMOLED) */
+:root[data-theme="obsidian"],
 :root[data-theme="oled"] {
   --bg: #000000;
-  --bg-subtle: #050507;
-  --surface: #08080a;
-  --surface-elevated: #0e0e12;
-  --surface-hover: #17171d;
-  --border: rgba(255, 255, 255, 0.12);
-  --border-strong: rgba(255, 255, 255, 0.24);
+  --bg-subtle: #060608;
+  --surface: #0a0a0d;
+  --surface-elevated: #111116;
+  --surface-hover: #191921;
+  --border: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.22);
   --text: #f5f7fb;
   --text-secondary: #a1a8b5;
-  --text-dim: #707887;
+  --text-dim: #6f7785;
   --accent: #3b82f6;
   --accent-hover: #2563eb;
-  --accent-soft: rgba(59, 130, 246, 0.18);
+  --accent-soft: rgba(59, 130, 246, 0.16);
   --danger: #f43f5e;
-  --danger-soft: rgba(244, 63, 94, 0.16);
+  --danger-soft: rgba(244, 63, 94, 0.15);
   --success: #10b981;
-  --success-soft: rgba(16, 185, 129, 0.16);
+  --success-soft: rgba(16, 185, 129, 0.15);
   --warning: #f59e0b;
-  --warning-soft: rgba(245, 158, 11, 0.18);
+  --warning-soft: rgba(245, 158, 11, 0.16);
   --canvas-bg: #000000;
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.55);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.72);
   --shadow-lg: 0 22px 64px rgba(0, 0, 0, 0.88);
-  --glass-bg: rgba(8, 8, 10, 0.9);
+  --glass-bg: rgba(10, 10, 13, 0.86);
   --backdrop: rgba(0, 0, 0, 0.82);
   color-scheme: dark;
+}
+
+/* 2. Graphite Studio (Apple-inspired neutral charcoal) */
+:root[data-theme="graphite"],
+:root[data-theme="dark"] {
+  --bg: #111214;
+  --bg-subtle: #16171a;
+  --surface: #1b1d21;
+  --surface-elevated: #22252a;
+  --surface-hover: #292d34;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text: #f3f4f6;
+  --text-secondary: #a3a8b3;
+  --text-dim: #737985;
+  --accent: #60a5fa;
+  --accent-hover: #3b82f6;
+  --accent-soft: rgba(96, 165, 250, 0.14);
+  --danger: #f43f5e;
+  --danger-soft: rgba(244, 63, 94, 0.14);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --canvas-bg: #0c0d0f;
+  --glass-bg: rgba(22, 23, 26, 0.86);
+  --backdrop: rgba(5, 6, 8, 0.72);
+  color-scheme: dark;
+}
+
+/* 3. Midnight Indigo (Deep velvet navy) */
+:root[data-theme="midnight"] {
+  --bg: #090c18;
+  --bg-subtle: #0e1224;
+  --surface: #131830;
+  --surface-elevated: #1a2140;
+  --surface-hover: #222b52;
+  --border: rgba(165, 180, 252, 0.14);
+  --border-strong: rgba(165, 180, 252, 0.26);
+  --text: #eef2ff;
+  --text-secondary: #a5b0d6;
+  --text-dim: #6f7da8;
+  --accent: #818cf8;
+  --accent-hover: #6366f1;
+  --accent-soft: rgba(129, 140, 248, 0.16);
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.15);
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --canvas-bg: #060812;
+  --glass-bg: rgba(14, 18, 36, 0.86);
+  --backdrop: rgba(3, 5, 12, 0.76);
+  color-scheme: dark;
+}
+
+/* 4. Champagne Noir (Warm obsidian with brushed gold) */
+:root[data-theme="champagne"] {
+  --bg: #0d0b09;
+  --bg-subtle: #14110e;
+  --surface: #1a1612;
+  --surface-elevated: #231d17;
+  --surface-hover: #2c251d;
+  --border: rgba(214, 188, 138, 0.14);
+  --border-strong: rgba(214, 188, 138, 0.26);
+  --text: #f7f3ec;
+  --text-secondary: #b9ae9c;
+  --text-dim: #857a69;
+  --accent: #d4af6a;
+  --accent-hover: #c29a4f;
+  --accent-soft: rgba(212, 175, 106, 0.16);
+  --danger: #ef6f6c;
+  --danger-soft: rgba(239, 111, 108, 0.15);
+  --success: #79b898;
+  --success-soft: rgba(121, 184, 152, 0.15);
+  --warning: #e0b354;
+  --warning-soft: rgba(224, 179, 84, 0.15);
+  --canvas-bg: #080705;
+  --glass-bg: rgba(20, 17, 14, 0.86);
+  --backdrop: rgba(5, 4, 3, 0.78);
+  color-scheme: dark;
+}
+
+/* 5. Nord Frost (Arctic slate calm) */
+:root[data-theme="nord"] {
+  --bg: #161b22;
+  --bg-subtle: #1b222c;
+  --surface: #212936;
+  --surface-elevated: #283242;
+  --surface-hover: #303c4f;
+  --border: rgba(216, 222, 233, 0.12);
+  --border-strong: rgba(216, 222, 233, 0.22);
+  --text: #eceff4;
+  --text-secondary: #b0bac9;
+  --text-dim: #7b879a;
+  --accent: #88c0d0;
+  --accent-hover: #6db0c4;
+  --accent-soft: rgba(136, 192, 208, 0.16);
+  --danger: #bf616a;
+  --danger-soft: rgba(191, 97, 106, 0.18);
+  --success: #a3be8c;
+  --success-soft: rgba(163, 190, 140, 0.16);
+  --warning: #ebcb8b;
+  --warning-soft: rgba(235, 203, 139, 0.16);
+  --canvas-bg: #11151b;
+  --glass-bg: rgba(27, 34, 44, 0.86);
+  --backdrop: rgba(9, 12, 16, 0.72);
+  color-scheme: dark;
+}
+
+/* 6. Forest Pine (Deep spruce tranquility) */
+:root[data-theme="forest"] {
+  --bg: #0a1210;
+  --bg-subtle: #0f1a17;
+  --surface: #14221e;
+  --surface-elevated: #1b2c27;
+  --surface-hover: #223731;
+  --border: rgba(134, 189, 167, 0.13);
+  --border-strong: rgba(134, 189, 167, 0.24);
+  --text: #edf5f1;
+  --text-secondary: #9bb8ac;
+  --text-dim: #688579;
+  --accent: #52b788;
+  --accent-hover: #40916c;
+  --accent-soft: rgba(82, 183, 136, 0.16);
+  --danger: #e07a7a;
+  --danger-soft: rgba(224, 122, 122, 0.15);
+  --success: #74c69d;
+  --success-soft: rgba(116, 198, 157, 0.16);
+  --warning: #d9ae61;
+  --warning-soft: rgba(217, 174, 97, 0.15);
+  --canvas-bg: #060b0a;
+  --glass-bg: rgba(15, 26, 23, 0.86);
+  --backdrop: rgba(3, 7, 6, 0.76);
+  color-scheme: dark;
+}
+
+/* 7. Warm Sepia (Eye-resting parchment paper) */
+:root[data-theme="sepia"] {
+  --bg: #f4eee2;
+  --bg-subtle: #ece4d5;
+  --surface: #fbf7ef;
+  --surface-elevated: #fffcf6;
+  --surface-hover: #efe8da;
+  --border: rgba(68, 52, 34, 0.12);
+  --border-strong: rgba(68, 52, 34, 0.22);
+  --text: #2a2118;
+  --text-secondary: #5c4c3b;
+  --text-dim: #84725e;
+  --accent: #9a5b2c;
+  --accent-hover: #7f4920;
+  --accent-soft: rgba(154, 91, 44, 0.12);
+  --danger: #b83b3b;
+  --danger-soft: rgba(184, 59, 59, 0.11);
+  --success: #2f7d57;
+  --success-soft: rgba(47, 125, 87, 0.11);
+  --warning: #b0741a;
+  --warning-soft: rgba(176, 116, 26, 0.12);
+  --canvas-bg: #e7decd;
+  --shadow-sm: 0 1px 3px rgba(42, 33, 24, 0.08);
+  --shadow-md: 0 8px 24px rgba(42, 33, 24, 0.12);
+  --shadow-lg: 0 20px 56px rgba(42, 33, 24, 0.18);
+  --glass-bg: rgba(251, 247, 239, 0.88);
+  --backdrop: rgba(42, 33, 24, 0.42);
+  color-scheme: light;
+}
+
+/* 8. Editorial Ivory (Gallery daylight white) */
+:root[data-theme="ivory"],
+:root[data-theme="light"] {
+  --bg: #f8f8f6;
+  --bg-subtle: #f0f0ec;
+  --surface: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-hover: #f3f3ef;
+  --border: rgba(20, 20, 19, 0.09);
+  --border-strong: rgba(20, 20, 19, 0.19);
+  --text: #141413;
+  --text-secondary: #52524e;
+  --text-dim: #787872;
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-soft: rgba(29, 78, 216, 0.09);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.09);
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.09);
+  --warning: #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.10);
+  --canvas-bg: #ecece6;
+  --shadow-sm: 0 1px 3px rgba(20, 20, 19, 0.05);
+  --shadow-md: 0 8px 22px rgba(20, 20, 19, 0.08);
+  --shadow-lg: 0 22px 58px rgba(20, 20, 19, 0.14);
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --backdrop: rgba(20, 20, 19, 0.36);
+  color-scheme: light;
+}
+
+/* Smooth Theme Switch Atmosphere */
+body,
+.appHeader,
+#topBar,
+#toolbarBar,
+.modalCard,
+.sheetPanel {
+  transition: background-color 220ms var(--ease), color 220ms var(--ease), border-color 220ms var(--ease);
+}
+
+/* Theme Studio Visual Swatch Gallery */
+.themeStudioCard {
+  max-width: 520px;
+}
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+@media (max-width: 420px) {
+  .themeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+.themeSwatch {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 140ms var(--ease), border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.themeSwatch:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+.themeSwatch.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.themePreviewBar {
+  width: 100%;
+  height: 44px;
+  border-radius: 8px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 7px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.themePreviewDot {
+  width: 18px;
+  height: 5px;
+  border-radius: 99px;
+  display: block;
+}
+.themePreviewLines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 56%;
+}
+.themePreviewLines i {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  opacity: 0.72;
+}
+.themePreviewLines i:last-child {
+  width: 68%;
+  opacity: 0.42;
+}
+.themeSwatchMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+}
+.themeSwatchName {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.themeSwatchDesc {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.2;
 }
 
 /* Sibling Background Layer — Selective Night Invert keeps pen/highlighter ink true color */
@@ -3017,9 +3315,9 @@ body.single-page.view-only #presentationBadge {
   touch-action: pan-x pan-y;
 }
 .toolBtn.draw-lock-on {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fbbf24;
-  border-color: rgba(245, 158, 11, 0.45);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: var(--warning);
 }
 
 /* Eye Comfort Warmth & Dimmer Overlay (non-interactive) */
@@ -3050,15 +3348,16 @@ body.single-page.view-only #presentationBadge {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  border: 1px solid rgba(59, 130, 246, 0.55);
-  background: rgba(15, 23, 42, 0.92);
-  color: #60a5fa;
+  border: 1px solid var(--border-strong);
+  background: var(--glass-bg);
+  color: var(--accent);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-md);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: opacity 220ms var(--ease), transform 220ms var(--ease);
 }
 .mobilePasteFab[hidden] {
   display: none !important;
@@ -3072,49 +3371,66 @@ body.single-page.view-only #presentationBadge {
   transform: translateY(16px);
 }
 
-/* Sprint Deck / Fullscreen Viewer Upgrades */
+/* ==========================================================================
+   ZERO-DISTRACTION CINEMA READER (100% invisible until you tap once)
+   ========================================================================== */
+
+#revisionViewer.rvOverlay {
+  background: var(--canvas-bg);
+}
+#revisionViewer.rvOverlay .rvSlide {
+  padding: 0;
+}
+#revisionViewer.rvOverlay .rvSlideInner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#revisionViewer.rvOverlay .rvSlideMedia {
+  box-shadow: none;
+  border-radius: 0;
+  transition: transform 240ms var(--ease);
+}
+
+/* Reading Flow Hairline Bar (invisible when chrome is hidden) */
 .rvProgressTrack {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
   height: 2px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
   z-index: 30;
   pointer-events: none;
+  transition: opacity 240ms var(--ease);
 }
 .rvProgressBar {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, #3b82f6, #10b981);
-  transition: width 220ms var(--ease);
+  background: var(--accent);
+  transition: width 260ms var(--ease);
 }
 
-.rvRoundBadge {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: rgba(148, 163, 184, 0.16);
-  color: #e2e8f0;
-  border: 1px solid rgba(148, 163, 184, 0.25);
+/* Ultra-minimal floating controls — vanish completely in reading posture */
+#revisionViewer.rvOverlay .rvTopBar,
+#revisionViewer.rvOverlay .rvBottomBar {
+  transition: opacity 240ms var(--ease), transform 240ms var(--ease);
 }
-.rvTimerBadge {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+#revisionViewer.rvOverlay.controls-hidden .rvTopBar,
+#revisionViewer.rvOverlay.controls-hidden .rvBottomBar,
+#revisionViewer.rvOverlay.controls-hidden .rvProgressTrack,
+#revisionViewer.rvOverlay.controls-hidden .rvFilmstrip {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
-.rvTimerBadge.is-amber {
-  background: rgba(245, 158, 11, 0.22);
-  color: #fcd34d;
-  border-color: rgba(245, 158, 11, 0.55);
+#revisionViewer.rvOverlay.controls-hidden .rvTopBar {
+  transform: translateY(-14px);
+}
+#revisionViewer.rvOverlay.controls-hidden .rvBottomBar {
+  transform: translateY(18px);
+}
+#revisionViewer.rvOverlay.controls-hidden .rvFilmstrip {
+  transform: translateX(-50%) translateY(14px);
 }
 
 .rvTopRight {
@@ -3122,75 +3438,46 @@ body.single-page.view-only #presentationBadge {
   align-items: center;
   gap: 6px;
 }
-.rvIconBtn.active {
-  background: rgba(59, 130, 246, 0.28);
-  border-color: rgba(96, 165, 250, 0.5);
-  color: #93c5fd;
+.rvIconBtn,
+.rvCtrlBtn {
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(12, 12, 16, 0.68);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.rvIconBtn.active,
+.rvCtrlBtn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
-/* Confidence Rating Bar (Red / Yellow / Green) */
-.rvConfidenceBar {
+/* Quiet Quick-Compare indicator (only visible while flipping previous screenshot) */
+.rvCompareBadge {
   position: absolute;
+  top: calc(16px + env(safe-area-inset-top, 0px));
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-  z-index: 22;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
+  z-index: 28;
+  padding: 5px 12px;
   border-radius: 999px;
-  background: rgba(8, 8, 12, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
-}
-.rvOverlay.controls-hidden .rvConfidenceBar,
-.rvOverlay.controls-hidden .rvFilmstrip {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-50%) translateY(12px);
-}
-.rvConfBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.06);
-  color: #e2e8f0;
+  background: rgba(12, 12, 16, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
   font-size: 12px;
   font-weight: 600;
-  cursor: pointer;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
-.rvConfBtn span {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  opacity: 0.78;
-}
-.rvConfBtn.conf-red:hover,
-.rvConfBtn.conf-red.selected {
-  background: rgba(244, 63, 94, 0.24);
-  border-color: rgba(244, 63, 94, 0.65);
-  color: #fda4af;
-}
-.rvConfBtn.conf-yellow:hover,
-.rvConfBtn.conf-yellow.selected {
-  background: rgba(245, 158, 11, 0.24);
-  border-color: rgba(245, 158, 11, 0.65);
-  color: #fcd34d;
-}
-.rvConfBtn.conf-green:hover,
-.rvConfBtn.conf-green.selected {
-  background: rgba(16, 185, 129, 0.24);
-  border-color: rgba(16, 185, 129, 0.65);
-  color: #6ee7b7;
+.rvCompareBadge[hidden] {
+  display: none !important;
 }
 
-/* Solution Curtain overlays inside Fullscreen Viewer / Sprint Deck */
+/* Quiet Solution Curtain overlays (only shown on pages that have curtains) */
 .rvCurtainLayer {
   position: absolute;
   inset: 0;
@@ -3201,54 +3488,47 @@ body.single-page.view-only #presentationBadge {
   position: absolute;
   pointer-events: auto;
   border-radius: 6px;
-  border: 1.5px solid rgba(59, 130, 246, 0.78);
-  background:
-    repeating-linear-gradient(
-      -45deg,
-      rgba(15, 23, 42, 0.96),
-      rgba(15, 23, 42, 0.96) 8px,
-      rgba(30, 41, 59, 0.96) 8px,
-      rgba(30, 41, 59, 0.96) 16px
-    );
-  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(12, 14, 18, 0.94);
+  color: rgba(241, 245, 249, 0.82);
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.01em;
   text-align: center;
-  padding: 4px 8px;
+  padding: 4px 10px;
   cursor: pointer;
   user-select: none;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: opacity 200ms var(--ease);
 }
 .rvCurtainRect.revealed {
-  background: transparent;
-  border-style: dashed;
-  border-color: rgba(59, 130, 246, 0.45);
-  color: transparent;
-  box-shadow: none;
+  opacity: 0;
+  border-color: transparent;
 }
 
-/* Filmstrip Scrubber */
+/* Minimal Filmstrip Scrubber */
 .rvFilmstrip {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   z-index: 21;
-  max-width: min(94vw, 680px);
+  max-width: min(92vw, 640px);
   display: flex;
   gap: 6px;
   overflow-x: auto;
   padding: 6px 8px;
-  border-radius: 12px;
-  background: rgba(8, 8, 12, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  border-radius: 14px;
+  background: rgba(10, 10, 14, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   scrollbar-width: none;
+  transition: opacity 240ms var(--ease), transform 240ms var(--ease);
 }
 .rvFilmstrip::-webkit-scrollbar {
   display: none;
@@ -3261,15 +3541,15 @@ body.single-page.view-only #presentationBadge {
   flex: 0 0 48px;
   height: 36px;
   border-radius: 6px;
-  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
   background: #0b0f17;
   padding: 0;
   overflow: hidden;
   cursor: pointer;
 }
 .rvThumbBtn.active {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 1px #3b82f6;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .rvThumbBtn img {
   width: 100%;
@@ -3277,17 +3557,6 @@ body.single-page.view-only #presentationBadge {
   object-fit: cover;
   display: block;
 }
-.rvThumbConf {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-}
-.rvThumbConf.c1 { background: #f43f5e; }
-.rvThumbConf.c2 { background: #f59e0b; }
-.rvThumbConf.c3 { background: #10b981; }
 
 /* Procedural Blank Template Picker Modal */
 .tplGrid {
@@ -3381,21 +3650,21 @@ body.single-page.view-only #presentationBadge {
   font-size: 9px;
   font-weight: 700;
   text-align: center;
-  background: rgba(245, 158, 11, 0.92);
+  background: var(--warning);
   color: #111;
   border-radius: 4px;
   padding: 1px 2px;
 }
 
-/* Revision Pack PDF Filter Chips */
+/* Revision Pack PDF Filter Controls */
 .revPdfChips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 .revChip {
-  padding: 5px 10px;
-  border-radius: 999px;
+  padding: 6px 12px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--surface-elevated);
   color: var(--text-secondary);
@@ -3409,16 +3678,14 @@ body.single-page.view-only #presentationBadge {
   color: var(--accent);
 }
 
-/* Confidence badge dots on feed/sidebar */
-.confDot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-left: 5px;
-  vertical-align: middle;
+/* Silent Resume quiet inline text on home/folder document cards */
+.docResumeHint {
+  display: block;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
-.confDot.c1 { background: #f43f5e; }
-.confDot.c2 { background: #f59e0b; }
-.confDot.c3 { background: #10b981; }
+
 

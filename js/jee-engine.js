@@ -6,17 +6,105 @@ import {
   processImageFileOffThread,
   getPendingShares,
   clearPendingShares,
-  sortPagesWeakFirst,
   putMetaV3,
   getMetaV3,
 } from './db-sync.js';
-import { putPageMeta, putPageImage } from './storage.js';
+import { putPageMeta } from './storage.js';
 import { drawElement, drawBlankTemplate } from './canvas-engine.js';
 
+// ---------- 8 Curated Studio Themes ----------
+
+export const THEMES = [
+  {
+    id: 'obsidian',
+    name: 'Obsidian OLED',
+    desc: 'Pitch-black AMOLED focus',
+    bg: '#000000',
+    surface: '#0a0a0d',
+    accent: '#3b82f6',
+    text: '#f5f7fb',
+    themeColor: '#000000',
+  },
+  {
+    id: 'graphite',
+    name: 'Graphite Studio',
+    desc: 'Neutral studio charcoal',
+    bg: '#111214',
+    surface: '#1b1d21',
+    accent: '#60a5fa',
+    text: '#f3f4f6',
+    themeColor: '#111214',
+  },
+  {
+    id: 'midnight',
+    name: 'Midnight Indigo',
+    desc: 'Deep velvet navy',
+    bg: '#090c18',
+    surface: '#131830',
+    accent: '#818cf8',
+    text: '#eef2ff',
+    themeColor: '#090c18',
+  },
+  {
+    id: 'champagne',
+    name: 'Champagne Noir',
+    desc: 'Warm obsidian & brushed gold',
+    bg: '#0d0b09',
+    surface: '#1a1612',
+    accent: '#d4af6a',
+    text: '#f7f3ec',
+    themeColor: '#0d0b09',
+  },
+  {
+    id: 'nord',
+    name: 'Nord Frost',
+    desc: 'Calm arctic slate',
+    bg: '#161b22',
+    surface: '#212936',
+    accent: '#88c0d0',
+    text: '#eceff4',
+    themeColor: '#161b22',
+  },
+  {
+    id: 'forest',
+    name: 'Forest Pine',
+    desc: 'Deep spruce tranquility',
+    bg: '#0a1210',
+    surface: '#14221e',
+    accent: '#52b788',
+    text: '#edf5f1',
+    themeColor: '#0a1210',
+  },
+  {
+    id: 'sepia',
+    name: 'Warm Sepia',
+    desc: 'Soft parchment paper',
+    bg: '#f4eee2',
+    surface: '#fbf7ef',
+    accent: '#9a5b2c',
+    text: '#2a2118',
+    themeColor: '#f4eee2',
+  },
+  {
+    id: 'ivory',
+    name: 'Editorial Ivory',
+    desc: 'Gallery daylight white',
+    bg: '#f8f8f6',
+    surface: '#ffffff',
+    accent: '#1d4ed8',
+    text: '#141413',
+    themeColor: '#f8f8f6',
+  },
+];
+
+const LEGACY_THEME_MAP = {
+  oled: 'obsidian',
+  dark: 'graphite',
+  light: 'ivory',
+};
+
 let _ctx = null;
-let _recallSeconds = 0;
-let _recallTimerId = null;
-let _rvWeakMode = false;
+let _activeTheme = 'obsidian';
 let _rvSplitMode = 0; // 0 = Full, 1 = Left Half, 2 = Right Half
 let _rvFilmstripOpen = false;
 let _drawLocked = false;
@@ -24,30 +112,110 @@ let _autoTrimEnabled = true;
 let _eyeComfortLevel = 0; // 0 off, 1 warm, 2 warmer, 3 dim
 let _nightInvertSelective = false;
 let _pendingShares = [];
-let _revPdfFilter = 'weak';
+let _revPdfFilter = 'starred';
 let _revealedViewerCurtains = new Map(); // pageId -> Set<curtainId>
 
-function haptic(ms = 10) {
+// Quick Compare state (flips active slide to previous screenshot at exact same zoom/pan)
+let _rvCompareActive = false;
+let _rvCompareSlideId = null;
+let _rvCompareSavedSrc = '';
+let _rvCompareHoldTimer = null;
+let _rvCompareHeld = false;
+
+function haptic(ms = 8) {
   try {
     if (navigator.vibrate) navigator.vibrate(ms);
   } catch (_) {}
 }
 
-function formatTimer(sec) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+export function normalizeTheme(raw) {
+  if (!raw || typeof raw !== 'string') return 'obsidian';
+  const key = raw.trim().toLowerCase();
+  const mapped = LEGACY_THEME_MAP[key] || key;
+  return THEMES.some((t) => t.id === mapped) ? mapped : 'obsidian';
 }
 
-export function isWeakQueueActive() {
-  return _rvWeakMode;
+export function getActiveTheme() {
+  return _activeTheme;
 }
 
-export function getSortedViewerPages(rawPages) {
-  if (!_rvWeakMode) return rawPages;
-  const sorted = sortPagesWeakFirst(rawPages.map((x) => x.pg));
-  const map = new Map(rawPages.map((x) => [x.pg.id, x]));
-  return sorted.map((pg) => map.get(pg.id)).filter(Boolean);
+export function applyThemeById(rawId, { persist = false, notify = false } = {}) {
+  const id = normalizeTheme(rawId);
+  const spec = THEMES.find((t) => t.id === id) || THEMES[0];
+  _activeTheme = id;
+  document.documentElement.dataset.theme = id;
+
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', spec.themeColor);
+
+  const palIcon = icon('palette');
+  ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((btnId) => {
+    const el = document.getElementById(btnId);
+    if (el) {
+      el.innerHTML = palIcon;
+      el.title = `Theme: ${spec.name}`;
+      el.setAttribute('aria-label', `Theme Studio (current: ${spec.name})`);
+    }
+  });
+
+  document.querySelectorAll('#themeGrid .themeSwatch').forEach((card) => {
+    const isSelected = card.dataset.themeId === id;
+    card.classList.toggle('active', isSelected);
+    card.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+  });
+
+  if (persist) {
+    putMetaV3('theme', id).catch(() => {});
+  }
+  _ctx?.onThemeChange?.(id);
+  if (notify) showToast(spec.name);
+  return id;
+}
+
+function renderThemeStudioGrid() {
+  const grid = document.getElementById('themeGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (const t of THEMES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'themeSwatch' + (t.id === _activeTheme ? ' active' : '');
+    btn.dataset.themeId = t.id;
+    btn.setAttribute('aria-pressed', t.id === _activeTheme ? 'true' : 'false');
+    btn.innerHTML = `
+      <span class="themePreviewBar" style="background:${t.bg};border-color:${t.surface}">
+        <span class="themePreviewDot" style="background:${t.accent}"></span>
+        <span class="themePreviewLines">
+          <i style="background:${t.text}"></i>
+          <i style="background:${t.text}"></i>
+        </span>
+      </span>
+      <span class="themeSwatchMeta">
+        <span class="themeSwatchName">${t.name}</span>
+        <span class="themeSwatchDesc">${t.desc}</span>
+      </span>
+    `;
+    btn.addEventListener('click', () => {
+      haptic(8);
+      applyThemeById(t.id, { persist: true, notify: true });
+    });
+    grid.appendChild(btn);
+  }
+}
+
+export function openThemeStudioModal() {
+  const modal = document.getElementById('themeStudioModal');
+  if (!modal) return;
+  renderThemeStudioGrid();
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+export function closeThemeStudioModal() {
+  const modal = document.getElementById('themeStudioModal');
+  if (!modal) return;
+  modal.classList.remove('open');
+  modal.setAttribute('aria-hidden', 'true');
 }
 
 export function isSelectiveNightInvert() {
@@ -110,66 +278,91 @@ export function applyDrawLock(locked) {
   });
 }
 
-// ---------- Elapsed Recall Timer (turns amber at 120s) ----------
+// ---------- Quick Compare (Previous vs Current at identical zoom/pan) ----------
 
-export function resetRecallTimer() {
-  _recallSeconds = 0;
-  updateRecallTimerUI();
+export function resetQuickCompare() {
+  const badge = document.getElementById('rvCompareBadge');
+  if (badge) badge.hidden = true;
+  const btn = document.getElementById('rvCompareBtn');
+  if (btn) btn.classList.remove('active');
+
+  if (_rvCompareActive && _rvCompareSlideId) {
+    const state = _ctx?.getViewerState?.();
+    const rec = state?.slidesMap?.get(_rvCompareSlideId);
+    if (rec && rec.img && _rvCompareSavedSrc) {
+      rec.img.src = _rvCompareSavedSrc;
+    }
+    if (rec && rec.annotCanvas) {
+      rec.annotCanvas.style.opacity = '';
+    }
+  }
+  _rvCompareActive = false;
+  _rvCompareSlideId = null;
+  _rvCompareSavedSrc = '';
 }
 
-export function startRecallTimer() {
-  stopRecallTimer();
-  _recallSeconds = 0;
-  updateRecallTimerUI();
-  _recallTimerId = setInterval(() => {
-    if (!document.getElementById('revisionViewer')?.classList.contains('open')) return;
-    if (document.hidden) return;
-    _recallSeconds++;
-    updateRecallTimerUI();
-  }, 1000);
+export function setQuickCompare(wantActive) {
+  const state = _ctx?.getViewerState?.();
+  if (!state || !state.open || !wantActive) {
+    resetQuickCompare();
+    return;
+  }
+  if (state.index <= 0) {
+    resetQuickCompare();
+    return;
+  }
+  const curEntry = state.pages[state.index];
+  const prevEntry = state.pages[state.index - 1];
+  if (!curEntry || !prevEntry) return;
+  const rec = state.slidesMap?.get(curEntry.pg.id);
+  const prevSrc = prevEntry.pg.baseDataUrl || state.slidesMap?.get(prevEntry.pg.id)?.img?.src;
+  if (!rec || !rec.img || !prevSrc) return;
+
+  if (!_rvCompareActive) {
+    _rvCompareSavedSrc = rec.img.src || curEntry.pg.baseDataUrl || '';
+    _rvCompareSlideId = curEntry.pg.id;
+    _rvCompareActive = true;
+  }
+  rec.img.src = prevSrc;
+  if (rec.annotCanvas) rec.annotCanvas.style.opacity = '0';
+
+  const badge = document.getElementById('rvCompareBadge');
+  if (badge) badge.hidden = false;
+  const btn = document.getElementById('rvCompareBtn');
+  if (btn) btn.classList.add('active');
 }
 
-export function stopRecallTimer() {
-  if (_recallTimerId) {
-    clearInterval(_recallTimerId);
-    _recallTimerId = null;
+export function toggleQuickCompare() {
+  if (_rvCompareActive) {
+    resetQuickCompare();
+  } else {
+    const state = _ctx?.getViewerState?.();
+    if (!state || !state.open || state.index <= 0) return;
+    haptic(6);
+    setQuickCompare(true);
   }
 }
 
-function updateRecallTimerUI() {
-  const el = document.getElementById('rvTimerBadge');
-  if (!el) return;
-  el.textContent = formatTimer(_recallSeconds);
-  el.classList.toggle('is-amber', _recallSeconds >= 120);
-}
-
-// ---------- Sprint Deck Slide Enhancements ----------
+// ---------- Cinema Reader Slide Enhancements ----------
 
 export function syncViewerSlideUI({ doc, pages, index, slidesMap }) {
   const entry = pages[index];
   if (!entry) return;
   const pg = entry.pg;
 
-  // Progress hairline bar
+  // Reset Quick Compare cleanly on every slide change
+  if (_rvCompareActive) resetQuickCompare();
+
+  // Ambient 2px hairline reading flow bar
   const bar = document.getElementById('rvProgressBar');
   if (bar) {
     const pct = pages.length > 0 ? ((index + 1) / pages.length) * 100 : 0;
     bar.style.width = `${pct.toFixed(1)}%`;
   }
 
-  // Round badge (R0 -> R5)
-  const rBadge = document.getElementById('rvRoundBadge');
-  if (rBadge) rBadge.textContent = `R${Math.min(5, pg.revCount || 0)}`;
-
-  // Confidence active state
-  document.querySelectorAll('.rvConfBtn').forEach((btn) => {
-    const c = Number(btn.dataset.conf);
-    btn.classList.toggle('selected', (pg.confidence || 0) === c);
-  });
-
-  // Weak queue button
-  const weakBtn = document.getElementById('rvWeakToggleBtn');
-  if (weakBtn) weakBtn.classList.toggle('active', _rvWeakMode);
+  // Disable Quick Compare button silently when on first page
+  const cmpBtn = document.getElementById('rvCompareBtn');
+  if (cmpBtn) cmpBtn.disabled = index <= 0;
 
   // Night invert button
   const nightBtn = document.getElementById('rvNightBtn');
@@ -190,7 +383,7 @@ export function syncViewerSlideUI({ doc, pages, index, slidesMap }) {
     }
   }
 
-  // Render Solution Curtain overlays on active slide
+  // Quiet Solution Curtain overlays (only rendered on pages that have curtains)
   renderViewerCurtainsForSlide(doc, pg, slidesMap.get(pg.id));
 
   // Highlight active thumb in filmstrip
@@ -203,8 +396,6 @@ export function syncViewerSlideUI({ doc, pages, index, slidesMap }) {
     _rvSplitMode = 0;
     applySplitZoomTransform(slidesMap.get(pg.id));
   }
-
-  resetRecallTimer();
 }
 
 function renderViewerCurtainsForSlide(doc, pg, rec) {
@@ -236,7 +427,7 @@ function renderViewerCurtainsForSlide(doc, pg, rec) {
     rect.style.top = `${(c.y * 100).toFixed(2)}%`;
     rect.style.width = `${(c.w * 100).toFixed(2)}%`;
     rect.style.height = `${(c.h * 100).toFixed(2)}%`;
-    rect.textContent = 'Tap to Reveal Solution';
+    rect.textContent = 'Tap to reveal';
     rect.addEventListener('click', (e) => {
       e.stopPropagation();
       haptic(8);
@@ -292,11 +483,6 @@ export function renderFilmstrip(pages, activeIndex) {
       im.alt = `Thumb ${i + 1}`;
       btn.appendChild(im);
     }
-    if (pg.confidence) {
-      const dot = document.createElement('span');
-      dot.className = `rvThumbConf c${pg.confidence}`;
-      btn.appendChild(dot);
-    }
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       haptic(8);
@@ -307,38 +493,6 @@ export function renderFilmstrip(pages, activeIndex) {
   const activeBtn = strip.children[activeIndex];
   if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
     activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-  }
-}
-
-export async function rateActiveViewerConfidence(confValue) {
-  const state = _ctx?.getViewerState?.();
-  if (!state || !state.open || !state.pages[state.index]) return;
-  const doc = _ctx.getCurrentDoc();
-  const pg = state.pages[state.index].pg;
-  if (!doc || !pg) return;
-
-  pg.confidence = confValue;
-  pg.revCount = Math.min(5, (pg.revCount || 0) + 1);
-  pg.lastReviewedAt = Date.now();
-  pg.updatedAt = Date.now();
-
-  haptic(confValue === 3 ? 14 : 10);
-  await putPageMeta(doc.id, pg, 'SET_CONFIDENCE').catch(() => {});
-  _ctx.pushPageMeta?.(doc.id, pg);
-
-  const label = confValue === 1 ? 'Forgot · R' : confValue === 2 ? 'Shaky · R' : 'Mastered · R';
-  showToast(`${label}${pg.revCount}`, confValue === 3 ? 'success' : '');
-
-  syncViewerSlideUI({ doc, pages: state.pages, index: state.index, slidesMap: state.slidesMap });
-
-  // Advance to next card smoothly after rating for sprint speed
-  if (state.index < state.pages.length - 1) {
-    setTimeout(() => {
-      const cur = _ctx?.getViewerState?.();
-      if (cur && cur.open && cur.index === state.index) {
-        _ctx.goToViewerIndex?.(state.index + 1, true);
-      }
-    }, 260);
   }
 }
 
@@ -495,12 +649,12 @@ async function handleMobileClipboardPaste() {
     }
     haptic(12);
     showToast(dupes > 0 ? `Added ${added} (${dupes} deduplicated)` : `Pasted ${added} screenshot(s)`, 'success');
-  } catch (err) {
+  } catch (_) {
     showToast('Clipboard permission denied — tap inside page or use Upload', 'error');
   }
 }
 
-// ---------- All-Mistakes / Starred Revision Pack PDF Export (1-up & 2-up) ----------
+// ---------- Starred / Tag Revision Pack PDF Export (1-up & 2-up) ----------
 
 function getMatchingRevisionPackPages() {
   const scope = document.getElementById('revPdfScope')?.value || 'doc';
@@ -519,7 +673,6 @@ function getMatchingRevisionPackPages() {
       let ok = false;
       if (_revPdfFilter === 'all') ok = true;
       else if (_revPdfFilter === 'starred') ok = !!pg.starred;
-      else if (_revPdfFilter === 'weak') ok = pg.confidence === 1 || pg.confidence === 2 || pg.tag === 'Mistake' || pg.tag === 'Doubt';
       else ok = pg.tag === _revPdfFilter;
       if (ok && (!pg.blankImage || (pg.elements && pg.elements.length > 0))) {
         matched.push({ doc: d, pg });
@@ -633,14 +786,13 @@ async function generateRevisionPackPDF() {
       const x = margin + (usableW - drawW) / 2;
       pdf.setFontSize(8);
       pdf.setTextColor(100, 116, 139);
-      const metaLabel = `${doc.name || 'Doc'} · R${pg.revCount || 0}${pg.tag ? ' · ' + pg.tag : ''}${pg.starred ? ' ★' : ''}`;
+      const metaLabel = `${doc.name || 'Doc'}${pg.tag ? ' · ' + pg.tag : ''}${pg.starred ? ' ★' : ''}`;
       pdf.text(metaLabel, margin, topY + 3);
       pdf.addImage(rendered.dataUrl, 'JPEG', x, topY + 5, drawW, drawH);
     }
 
     const fileName = `CODEBREAKER-Revision-Pack-${_revPdfFilter}.pdf`;
     const blob = pdf.output('blob');
-    // Use Web Share sheet on mobile if supported for instant WhatsApp / print sharing
     if (navigator.canShare && typeof File === 'function') {
       const shareFile = new File([blob], fileName, { type: 'application/pdf' });
       if (navigator.canShare({ files: [shareFile] })) {
@@ -680,7 +832,7 @@ export async function initJeeEngine(ctx) {
   applySelectiveNightInvert(!!savedNight);
   _autoTrimEnabled = savedTrim !== false;
 
-  // Render icons on all newly added buttons
+  // Render icons on studio & reader controls
   const setHtml = (id, html) => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = html;
@@ -692,7 +844,7 @@ export async function initJeeEngine(ctx) {
   const curtainTool = document.querySelector('.toolBtn[data-tool="curtain"]');
   if (curtainTool) curtainTool.innerHTML = icon('curtain');
   setHtml('mobilePasteFab', icon('clipboard', 'ic-lg'));
-  setHtml('rvWeakToggleBtn', icon('bolt', 'ic-sm'));
+  setHtml('rvCompareBtn', icon('compare', 'ic-sm'));
   setHtml('rvNightBtn', icon('contrast', 'ic-sm'));
   setHtml('rvSplitZoomBtn', icon('splitZoom', 'ic-sm'));
   setHtml('rvFilmstripBtn', icon('layers', 'ic-sm'));
@@ -702,9 +854,16 @@ export async function initJeeEngine(ctx) {
   setHtml('blankTplClose', icon('close'));
   setHtml('shareImportClose', icon('close'));
   setHtml('revPdfClose', icon('close'));
+  setHtml('themeStudioClose', icon('close'));
 
   const autoTrimBtn = document.getElementById('navAutoTrimBtn');
   if (autoTrimBtn) autoTrimBtn.classList.toggle('active', _autoTrimEnabled);
+
+  // Bind Theme Studio Modal
+  document.getElementById('themeStudioClose')?.addEventListener('click', closeThemeStudioModal);
+  document.getElementById('themeStudioModal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeThemeStudioModal();
+  });
 
   // Bind Toolbar & Header Actions
   document.getElementById('drawLockBtn')?.addEventListener('click', () => {
@@ -735,6 +894,9 @@ export async function initJeeEngine(ctx) {
 
   // Bind Blank Template Picker Modal
   document.getElementById('blankTplClose')?.addEventListener('click', closeBlankTemplateModal);
+  document.getElementById('blankTemplateModal')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeBlankTemplateModal();
+  });
   document.querySelectorAll('#blankTemplateModal .tplCard').forEach((card) => {
     card.addEventListener('click', async () => {
       const tpl = card.dataset.tpl || '';
@@ -761,22 +923,51 @@ export async function initJeeEngine(ctx) {
     chip.addEventListener('click', () => {
       document.querySelectorAll('#revPdfFilterChips .revChip').forEach((c) => c.classList.remove('active'));
       chip.classList.add('active');
-      _revPdfFilter = chip.dataset.rfilter || 'weak';
+      _revPdfFilter = chip.dataset.rfilter || 'starred';
       refreshRevPdfCount();
     });
   });
 
-  // Bind Sprint Deck / Viewer Controls
+  // Bind Cinema Reader Controls
+  const cmpBtn = document.getElementById('rvCompareBtn');
+  if (cmpBtn) {
+    let suppressClick = false;
+    cmpBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      _rvCompareHeld = false;
+      suppressClick = false;
+      clearTimeout(_rvCompareHoldTimer);
+      _rvCompareHoldTimer = setTimeout(() => {
+        _rvCompareHeld = true;
+        suppressClick = true;
+        setQuickCompare(true);
+      }, 220);
+    });
+    const endHold = (e) => {
+      e.stopPropagation();
+      clearTimeout(_rvCompareHoldTimer);
+      if (_rvCompareHeld) {
+        _rvCompareHeld = false;
+        setQuickCompare(false);
+      }
+    };
+    cmpBtn.addEventListener('pointerup', endHold);
+    cmpBtn.addEventListener('pointercancel', endHold);
+    cmpBtn.addEventListener('pointerleave', endHold);
+    cmpBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      toggleQuickCompare();
+    });
+  }
+
   document.getElementById('rvNightBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();
     applySelectiveNightInvert(!_nightInvertSelective);
-    showToast(_nightInvertSelective ? 'Selective Night Invert ON (ink stays true color)' : 'Night Invert OFF');
-  });
-  document.getElementById('rvWeakToggleBtn')?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    _rvWeakMode = !_rvWeakMode;
-    showToast(_rvWeakMode ? 'Smart Weak-First Queue ON' : 'Normal page order');
-    _ctx.rebuildViewerQueue?.();
+    showToast(_nightInvertSelective ? 'Night Invert ON' : 'Night Invert OFF');
   });
   document.getElementById('rvSplitZoomBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -785,7 +976,6 @@ export async function initJeeEngine(ctx) {
     _rvSplitMode = (_rvSplitMode + 1) % 3;
     const rec = state.slidesMap.get(state.pages[state.index]?.pg.id);
     applySplitZoomTransform(rec);
-    showToast(['Full 16:9 View', 'Split Zoom: Left Half', 'Split Zoom: Right Half'][_rvSplitMode]);
   });
   document.getElementById('rvFilmstripBtn')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -796,26 +986,21 @@ export async function initJeeEngine(ctx) {
     const state = _ctx?.getViewerState?.();
     if (_rvFilmstripOpen && state?.open) renderFilmstrip(state.pages, state.index);
   });
-  document.querySelectorAll('.rvConfBtn').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      rateActiveViewerConfidence(Number(btn.dataset.conf));
-    });
-  });
 
-  // Keyboard shortcuts inside Sprint Deck: 1=Forgot, 2=Shaky, 3=Mastered, M=Curtain tool in editor
+  // Keyboard shortcuts: Q = Quick Compare, N = Night Invert inside viewer, M = Curtain tool in editor
   document.addEventListener('keydown', (e) => {
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+    if (e.key === 'Escape' && document.getElementById('themeStudioModal')?.classList.contains('open')) {
+      closeThemeStudioModal();
+      return;
+    }
     const state = _ctx?.getViewerState?.();
     if (state && state.open) {
-      if (e.key === '1' || e.key === '2' || e.key === '3') {
+      if (e.key === 'q' || e.key === 'Q') {
         e.preventDefault();
-        rateActiveViewerConfidence(Number(e.key));
+        toggleQuickCompare();
       } else if (e.key === 'n' || e.key === 'N') {
         applySelectiveNightInvert(!_nightInvertSelective);
-      } else if (e.key === 'w' || e.key === 'W') {
-        _rvWeakMode = !_rvWeakMode;
-        _ctx.rebuildViewerQueue?.();
       }
       return;
     }
@@ -825,7 +1010,7 @@ export async function initJeeEngine(ctx) {
     }
   });
 
-  // Swipe-Down to Close & Tap-Edge Prev/Next inside Fullscreen Viewer
+  // Swipe-Down to Close & Tap-Edge Prev/Next inside Cinema Reader
   const rvVp = document.getElementById('rvViewport');
   if (rvVp) {
     let startX = 0, startY = 0, startTime = 0, tracking = false;
@@ -873,6 +1058,13 @@ export async function initJeeEngine(ctx) {
     };
     window.visualViewport.addEventListener('resize', onVV, { passive: true });
     window.visualViewport.addEventListener('scroll', onVV, { passive: true });
+  }
+
+  // Handle manifest shortcut /?open=revpdf
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('open') === 'revpdf') {
+    history.replaceState({}, '', window.location.pathname);
+    setTimeout(() => openRevPackPdfModal(), 250);
   }
 
   // Check incoming Android Share Target screenshots

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
+  <link rel="icon" href="/favicon-32x32.png" type="image/png" sizes="32x32"/>
   <link rel="icon" href="/pwa-192x192.png" type="image/png" sizes="192x192"/>
   <link rel="icon" href="imagess.jpg" type="image/jpg"/>
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"/>
@@ -38,7 +39,7 @@
           <span id="homeSyncLabel">Cloud Sync</span>
         </button>
         <button id="homeShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
-        <button id="homeThemeBtn" class="btn-ghost btn-icon" type="button" title="Toggle Theme"></button>
+        <button id="homeThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
       </div>
     </div>
   </header>
@@ -88,7 +89,7 @@
           <span id="folderSyncLabel">Cloud Sync</span>
         </button>
         <button id="folderShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
-        <button id="folderThemeBtn" class="btn-ghost btn-icon" type="button" title="Toggle Theme"></button>
+        <button id="folderThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
       </div>
     </div>
   </header>
@@ -141,7 +142,7 @@
       <button id="btnPresent" class="only-desktop" type="button"></button>
       <button id="btnViewMode" class="only-desktop" type="button"></button>
       <button id="docShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts"></button>
-      <button id="docThemeBtn" class="btn-ghost btn-icon" type="button" title="Cycle Theme (Dark / OLED / Light)"></button>
+      <button id="docThemeBtn" class="btn-ghost btn-icon" type="button" title="Themes"></button>
     </div>
   </div>
 
@@ -440,10 +441,11 @@
   <span>Drop PDF or images to add pages</span>
 </div>
 
-<!-- FULLSCREEN EDGE-TO-EDGE REVISION VIEWER / SPRINT DECK -->
-<div id="revisionViewer" class="rvOverlay" aria-hidden="true" role="dialog" aria-label="Fullscreen screenshot revision deck">
+<!-- FULLSCREEN ZERO-DISTRACTION CINEMA READER -->
+<div id="revisionViewer" class="rvOverlay controls-hidden chrome-hidden" aria-hidden="true" role="dialog" aria-label="Fullscreen screenshot reader">
   <div id="rvStage" class="rvStage">
     <div class="rvProgressTrack"><div id="rvProgressBar" class="rvProgressBar"></div></div>
+    <div id="rvCompareBadge" class="rvCompareBadge" hidden>Prev</div>
     <div id="rvViewport" class="rvViewport">
       <div id="rvTrack" class="rvTrack"></div>
     </div>
@@ -452,27 +454,19 @@
       <button id="rvCloseBtn" class="rvIconBtn" type="button" aria-label="Close fullscreen viewer"></button>
       <div class="rvCounterWrap">
         <span id="rvPageCounter" class="rvPageCounter">1 / 1</span>
-        <span id="rvRoundBadge" class="rvRoundBadge">R0</span>
-        <span id="rvTimerBadge" class="rvTimerBadge" title="Elapsed Recall Timer (turns amber at 120s)">00:00</span>
         <span id="rvTagBadge" class="rvTagBadge" hidden></span>
       </div>
       <div class="rvTopRight">
-        <button id="rvWeakToggleBtn" class="rvIconBtn" type="button" title="Toggle Weak-First Smart Queue" aria-label="Weak-first queue"></button>
         <button id="rvNightBtn" class="rvIconBtn" type="button" title="Selective Night Invert (keeps pen colors accurate)" aria-label="Night invert"></button>
         <button id="rvStarBtn" class="rvIconBtn" type="button" aria-label="Star screenshot"></button>
       </div>
     </header>
 
-    <div id="rvConfidenceBar" class="rvConfidenceBar" aria-label="Rate recall confidence">
-      <button class="rvConfBtn conf-red" data-conf="1" type="button" title="Forgot (1)"><span>1</span> Forgot</button>
-      <button class="rvConfBtn conf-yellow" data-conf="2" type="button" title="Shaky (2)"><span>2</span> Shaky</button>
-      <button class="rvConfBtn conf-green" data-conf="3" type="button" title="Mastered (3)"><span>3</span> Mastered</button>
-    </div>
-
     <div id="rvFilmstrip" class="rvFilmstrip" hidden aria-label="Thumbnail scrubber"></div>
 
     <footer class="rvBottomBar" aria-label="Viewer controls">
       <button id="rvPrevBtn" class="rvCtrlBtn" type="button" aria-label="Previous screenshot"></button>
+      <button id="rvCompareBtn" class="rvCtrlBtn" type="button" title="Quick Compare Previous (Q)" aria-label="Compare previous screenshot"></button>
       <button id="rvRotateBtn" class="rvCtrlBtn" type="button" aria-label="Toggle landscape rotation"></button>
       <button id="rvSplitZoomBtn" class="rvCtrlBtn" type="button" title="16:9 Split Zoom (Full / Left / Right)" aria-label="Split zoom"></button>
       <button id="rvFilmstripBtn" class="rvCtrlBtn" type="button" title="Toggle filmstrip scrubber" aria-label="Filmstrip"></button>
@@ -557,8 +551,7 @@
     <div class="modalField">
       <label>Include pages</label>
       <div class="revPdfChips" id="revPdfFilterChips">
-        <button type="button" class="revChip active" data-rfilter="weak">Weak / Red &amp; Yellow</button>
-        <button type="button" class="revChip" data-rfilter="starred">Starred</button>
+        <button type="button" class="revChip active" data-rfilter="starred">Starred</button>
         <button type="button" class="revChip" data-rfilter="Mistake">Mistake</button>
         <button type="button" class="revChip" data-rfilter="Doubt">Doubt</button>
         <button type="button" class="revChip" data-rfilter="Formula">Formula</button>
@@ -579,6 +572,18 @@
       <button id="revPdfCancel" type="button">Cancel</button>
       <button id="revPdfExportBtn" class="btn-primary" type="button">Generate PDF</button>
     </div>
+  </div>
+</div>
+
+<!-- THEME STUDIO MODAL (8 CURATED STUDIO THEMES) -->
+<div id="themeStudioModal" class="modalBackdrop" aria-hidden="true">
+  <div class="modalCard themeStudioCard" role="dialog" aria-modal="true" aria-labelledby="themeStudioTitle">
+    <div class="modalHeader">
+      <h2 id="themeStudioTitle">Theme Studio</h2>
+      <button id="themeStudioClose" class="btn-ghost btn-icon" type="button" aria-label="Close"></button>
+    </div>
+    <p class="modalBody">Choose an aesthetic environment tuned for long, distraction-free reading sessions.</p>
+    <div id="themeGrid" class="themeGrid"></div>
   </div>
 </div>
 

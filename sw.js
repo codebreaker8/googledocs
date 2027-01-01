@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_VERSION = 'codebreaker-shell-v2';
+const CACHE_VERSION = 'codebreaker-shell-v3';
 const FONT_CACHE = 'codebreaker-fonts-v1';
 const LIB_CACHE = 'codebreaker-libs-v1';
 
@@ -19,6 +19,7 @@ const APP_SHELL_ASSETS = [
   '/js/ui-modals.js',
   '/js/webp-worker.js',
   '/imagess.jpg',
+  '/favicon-32x32.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
