@@ -239,10 +239,18 @@ function renderStaticIcons() {
     if (el) el.innerHTML = themeIcon;
   });
   const docThemeBtn = $('docThemeBtn');
-  if (docThemeBtn) docThemeBtn.innerHTML = themeIcon;
+  if (docThemeBtn) {
+    docThemeBtn.innerHTML = docThemeBtn.classList.contains('dmpItem')
+      ? `${themeIcon}<span>Theme Studio</span>`
+      : themeIcon;
+  }
   ['homeShortcutsBtn', 'folderShortcutsBtn', 'docShortcutsBtn'].forEach((id) => {
     const el = $(id);
-    if (el) el.innerHTML = icon('keyboard');
+    if (el) {
+      el.innerHTML = el.classList.contains('dmpItem')
+        ? `${icon('keyboard', 'ic-sm')}<span>Keyboard Shortcuts</span>`
+        : icon('keyboard');
+    }
   });
   $('searchIconSlot').innerHTML = icon('search', 'ic-sm');
   $('btnExportBackup').innerHTML = `${icon('download', 'ic-sm')}<span>Export</span>`;
@@ -257,11 +265,11 @@ function renderStaticIcons() {
   $('zoomResetBtn').innerHTML = icon('reset', 'ic-sm');
   $('zoomLockBtn').innerHTML = icon('unlock', 'ic-sm');
   $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span>Upload</span>`;
-  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>PDF</span>`;
+  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>Export PDF</span>`;
   updateFitModeUI();
   const tbTog = $('toolbarToggle');
   if (tbTog) tbTog.innerHTML = icon('sliders', 'ic-sm');
-  $('btnPresent').innerHTML = `${icon('play', 'ic-sm')}<span>Present</span>`;
+  $('btnPresent').innerHTML = `${icon('play', 'ic-sm')}<span>Presentation</span>`;
   $('btnViewMode').innerHTML = `${icon('eye', 'ic-sm')}<span>View</span>`;
   $('sidebarToggle').innerHTML = icon('sidebar');
 
@@ -435,7 +443,11 @@ function updateSyncUI(info = getSyncInfo()) {
     const btn = $(btnId);
     const lbl = $(lblId);
     if (btn) btn.dataset.state = state;
-    if (lbl) lbl.textContent = shortLabel;
+    if (lbl) {
+      lbl.textContent = btn?.classList.contains('dmpItem')
+        ? `Cloud Sync · ${shortLabel}`
+        : shortLabel;
+    }
   });
 
   const chkAuto = $('chkAutoSyncNew');
@@ -4841,16 +4853,9 @@ function bindUI() {
     };
   }
 
-  // Mobile Overflow Menu bindings
+  // Mobile-only overflow actions (desktop uses header buttons; shared actions live in #docMorePopover)
   $('mobUploadBtn')?.addEventListener('click', triggerUpload);
-  $('mobBlankBtn')?.addEventListener('click', () => openBlankTemplateModal?.());
-  $('mobRevPackBtn')?.addEventListener('click', () => openRevPackPdfModal?.());
   $('mobViewBtn')?.addEventListener('click', () => openRevisionViewer(activePageId));
-  $('mobSyncBtn')?.addEventListener('click', openSyncModal);
-  $('mobThemeBtn')?.addEventListener('click', toggleTheme);
-  $('mobCmdBtn')?.addEventListener('click', () => {
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
-  });
 
   $('btnVerifySync').onclick = async () => {
     if (!hasActiveCloud()) {

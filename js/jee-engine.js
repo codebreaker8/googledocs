@@ -152,7 +152,9 @@ export function applyThemeById(rawId, { persist = false, notify = false } = {}) 
   ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((btnId) => {
     const el = document.getElementById(btnId);
     if (el) {
-      el.innerHTML = palIcon;
+      el.innerHTML = el.classList.contains('dmpItem')
+        ? `${icon('palette', 'ic-sm')}<span>Theme Studio</span>`
+        : palIcon;
       el.title = `Theme: ${spec.name}`;
       el.setAttribute('aria-label', `Theme Studio (current: ${spec.name})`);
     }
@@ -862,8 +864,8 @@ export async function initJeeEngine(ctx) {
     if (el) el.innerHTML = html;
   };
   setHtml('btnRevPackHome', `${icon('pdfPack', 'ic-sm')}<span>Revision PDF</span>`);
-  setHtml('btnRevPackDoc', `${icon('pdfPack', 'ic-sm')}<span>Rev PDF</span>`);
-  setHtml('btnBlankTemplateDoc', `${icon('grid', 'ic-sm')}<span>Blank</span>`);
+  setHtml('btnRevPackDoc', `${icon('pdfPack', 'ic-sm')}<span>Revision PDF</span>`);
+  setHtml('btnBlankTemplateDoc', `${icon('grid', 'ic-sm')}<span>Blank Template</span>`);
   setHtml('drawLockBtn', icon('drawLock'));
   const curtainTool = document.querySelector('.toolBtn[data-tool="curtain"]');
   if (curtainTool) curtainTool.innerHTML = icon('curtain');

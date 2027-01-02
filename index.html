@@ -132,28 +132,14 @@
       <span id="topPageCounter" class="topPageCounter mono" title="Current page">1 / 1</span>
       <button id="topStarBtn" class="btn-ghost btn-icon topStarBtn" type="button" title="Star this page" aria-label="Star this page"></button>
       <button id="btnViewMode" class="btn-ghost cbHdrBtn only-desktop" type="button" title="Full-Screen Centered View with Laser"></button>
-      <button id="btnPresent" class="btn-ghost cbHdrBtn only-desktop" type="button" title="Presentation Mode"></button>
-      <span class="cbHdrSep only-desktop" aria-hidden="true"></span>
       <button id="btnUploadDoc" class="btn-ghost cbHdrBtn only-desktop" type="button" title="Upload PDF or image"></button>
-      <button id="btnBlankTemplateDoc" class="btn-ghost cbHdrBtn only-desktop" type="button" title="Add Blank Template page"></button>
-      <button id="btnRevPackDoc" class="btn-ghost cbHdrBtn only-desktop" type="button" title="Revision Pack PDF"></button>
-      <button id="btnExportPdf" class="btn-ghost cbHdrBtn only-desktop" type="button" title="Export PDF"></button>
-      <span class="cbHdrSep only-desktop" aria-hidden="true"></span>
-      <button id="docSyncBtn" class="btn-ghost cbHdrBtn syncBtn only-desktop" data-state="signed_out" type="button" title="Settings &amp; Cloud Sync">
-        <span class="syncDot"></span>
-        <span id="docSyncLabel">Sync</span>
-      </button>
-      <button id="docCmdBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Command Palette (Ctrl+K)" aria-label="Command Palette"></button>
-      <button id="docShortcutsBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Keyboard Shortcuts (?)" aria-label="Keyboard Shortcuts"></button>
-      <button id="docThemeBtn" class="btn-ghost btn-icon only-desktop" type="button" title="Theme Studio" aria-label="Theme Studio"></button>
-      <button id="btnDocMoreMenu" class="btn-ghost btn-icon only-mobile" type="button" title="Options" aria-label="Options" aria-expanded="false"></button>
+      <button id="btnDocMoreMenu" class="btn-ghost btn-icon" type="button" title="More tools &amp; settings" aria-label="More tools and settings" aria-expanded="false"></button>
     </div>
   </header>
 
-  <!-- Classic Two-Row Auto-Hiding CODE BREAKER Laptop Toolbar (all 8 key tools directly visible) -->
+  <!-- Simple, Aesthetic CODE BREAKER Laptop Toolbar (only your core tools) -->
   <div id="toolbarBar" class="toolbarBar cbToolbarBar only-desktop" role="toolbar" aria-label="Annotation tools">
     <div class="tbGroup">
-      <button class="toolBtn" data-tool="select" title="Select / Move (V)" type="button"></button>
       <button class="toolBtn active" data-tool="pan" title="Read / Pan (G or Space)" type="button"></button>
     </div>
     <span class="tbSep" aria-hidden="true"></span>
@@ -175,24 +161,13 @@
         <button type="button" class="ilColorDot" data-lcolor="#10b981" style="background:#10b981" aria-label="Green laser"></button>
         <button type="button" class="ilColorDot" data-lcolor="#f59e0b" style="background:#f59e0b" aria-label="Amber laser"></button>
       </div>
-    </div>
-    <span class="tbSep" aria-hidden="true"></span>
-    <div class="tbGroup">
       <button class="toolBtn" data-tool="eraser" title="Eraser (E)" type="button"></button>
-      <button class="toolBtn" data-tool="curtain" title="Cloze Tape (X)" type="button"></button>
-      <button class="toolBtn" id="btnRevealAllTapes" title="Reveal / Hide All Cloze Tapes" type="button"></button>
-      <button class="toolBtn" data-tool="image" title="Insert Image" type="button"></button>
     </div>
     <span class="tbSep" aria-hidden="true"></span>
     <div class="tbGroup">
-      <label class="colorSwatch" title="Stroke / Text Color">
+      <label class="colorSwatch" title="Color">
         <input type="color" id="colorStroke" value="#ff6b6b"/>
       </label>
-      <label class="colorSwatch" title="Fill Color">
-        <input type="color" id="colorFill" value="#3b82f6"/>
-      </label>
-      <button class="tbMiniIcon" id="fillToggle" title="Toggle Shape Fill" type="button"></button>
-      <button class="tbMiniIcon" id="lockBtn" title="Lock active tool (C)" type="button"></button>
       <select id="strokeWidth" class="toolSelect" title="Stroke Width">
         <option value="1">1px</option>
         <option value="2">2px</option>
@@ -201,59 +176,91 @@
         <option value="8">8px</option>
         <option value="12">12px</option>
       </select>
-      <select id="strokeStyle" class="toolSelect" title="Stroke Style">
+    </div>
+    <span class="tbSep" aria-hidden="true"></span>
+    <div class="tbGroup">
+      <button id="btnUndo" class="tbMiniIcon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+      <button id="btnRedo" class="tbMiniIcon" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+    </div>
+  </div>
+
+  <!-- Quiet Unified More (⋮) Popover — keeps every extra tool & setting out of your way -->
+  <div id="docMorePopover" class="docMorePopover" hidden role="menu" aria-label="More tools and settings">
+    <div class="dmpSectionLabel">Extra Tools</div>
+    <div class="dmpTileRow">
+      <button class="toolBtn dmpTile" data-tool="select" title="Select / Move (V)" type="button"></button>
+      <button class="toolBtn dmpTile" data-tool="curtain" title="Cloze Tape (X)" type="button"></button>
+      <button class="dmpTile" id="btnRevealAllTapes" title="Reveal / Hide All Cloze Tapes" type="button"></button>
+      <button class="toolBtn dmpTile" data-tool="image" title="Insert Image" type="button"></button>
+      <button class="dmpTile danger" id="btnClearPage" title="Clear page annotations" type="button" aria-label="Clear page"></button>
+    </div>
+
+    <div class="dmpStyleRow">
+      <label class="dmpMiniLabel" title="Fill color">Fill</label>
+      <label class="colorSwatch dmpSwatch" title="Fill Color">
+        <input type="color" id="colorFill" value="#3b82f6"/>
+      </label>
+      <button class="tbMiniIcon" id="fillToggle" title="Toggle Shape Fill" type="button"></button>
+      <select id="strokeStyle" class="toolSelect dmpSelect" title="Stroke Style">
         <option value="solid" selected>Solid</option>
         <option value="dashed">Dashed</option>
         <option value="dotted">Dotted</option>
       </select>
-      <select id="eraserMode" class="toolSelect" title="Eraser mode">
-        <option value="full">Full Erase</option>
-        <option value="free">Precision</option>
-      </select>
+      <button class="tbMiniIcon" id="lockBtn" title="Lock active tool (C)" type="button"></button>
+    </div>
+
+    <div class="dmpStyleRow">
+      <span class="dmpMiniLabel">Sticky</span>
       <div class="stickyThemeDots" title="Sticky Note theme">
         <button type="button" class="stDockDot active" data-stdot="yellow" style="background:#eab308" title="Yellow: Concept"></button>
         <button type="button" class="stDockDot" data-stdot="pink" style="background:#f43f5e" title="Pink: Trap"></button>
         <button type="button" class="stDockDot" data-stdot="blue" style="background:#3b82f6" title="Blue: Formula"></button>
         <button type="button" class="stDockDot" data-stdot="green" style="background:#22c55e" title="Green: Trick"></button>
       </div>
+      <select id="eraserMode" class="toolSelect dmpSelect" title="Eraser mode">
+        <option value="full">Full Erase</option>
+        <option value="free">Precision</option>
+      </select>
     </div>
-    <span class="tbSep" aria-hidden="true"></span>
-    <div class="tbGroup">
-      <button id="btnUndo" class="tbMiniIcon" type="button" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
-      <button id="btnRedo" class="tbMiniIcon" type="button" title="Redo (Ctrl+Y)" aria-label="Redo"></button>
-      <button class="tbTextDanger" id="btnClearLaser" type="button" title="Clear laser ink (Shift+K)">Clear Laser</button>
-      <button class="tbMiniIcon danger" id="btnClearPage" type="button" title="Clear page annotations" aria-label="Clear page"></button>
-    </div>
-    <span class="tbSep" aria-hidden="true"></span>
-    <div class="tbGroup zoomCluster">
+
+    <div class="dmpSep"></div>
+
+    <div class="dmpZoomRow zoomCluster">
       <button id="zoomOutBtn" class="tbMiniIcon" type="button" title="Zoom out (Ctrl -)"></button>
       <span id="zoomLevel" class="mono">100%</span>
       <button id="zoomInBtn" class="tbMiniIcon" type="button" title="Zoom in (Ctrl +)"></button>
       <button id="zoomResetBtn" class="tbMiniIcon" type="button" title="Reset zoom (Ctrl 0)"></button>
       <button id="zoomLockBtn" class="tbMiniIcon" type="button" title="Toggle zoom lock (Z)"></button>
     </div>
-    <span class="tbSep" aria-hidden="true"></span>
-    <div class="tbGroup">
+
+    <div class="dmpQuickPair">
       <button id="btnPalmReject" class="tbTextBtn" type="button" title="Stylus Lock (Palm Rejection)"></button>
       <button id="btnViewLayout" class="tbTextBtn" type="button" title="Toggle Scroll / Flip Layout"></button>
-      <button id="toolbarToggle" type="button" hidden></button>
-      <button id="drawLockBtn" type="button" hidden></button>
     </div>
-  </div>
 
-  <!-- Mobile Overflow Menu (clean & focused on phone only) -->
-  <div id="docMorePopover" class="docMorePopover only-mobile" hidden role="menu" aria-label="Mobile options">
-    <button id="mobUploadBtn" class="dmpItem" type="button">Upload PDF / Image</button>
-    <button id="mobBlankBtn" class="dmpItem" type="button">Blank Template</button>
-    <button id="mobRevPackBtn" class="dmpItem" type="button">Revision PDF</button>
-    <button id="mobViewBtn" class="dmpItem" type="button">Full-Screen Laser View</button>
     <div class="dmpSep"></div>
-    <button id="mobSyncBtn" class="dmpItem" type="button">Cloud Sync &amp; Account</button>
-    <button id="mobThemeBtn" class="dmpItem" type="button">Theme Studio</button>
-    <button id="btnFitMode" class="dmpItem" type="button"></button>
+
+    <button id="mobUploadBtn" class="dmpItem only-mobile" type="button">Upload PDF / Image</button>
+    <button id="mobViewBtn" class="dmpItem only-mobile" type="button">Full-Screen Laser View</button>
+    <button id="btnPresent" class="dmpItem only-desktop" type="button"></button>
+    <button id="btnBlankTemplateDoc" class="dmpItem" type="button"></button>
+    <button id="btnRevPackDoc" class="dmpItem" type="button"></button>
+    <button id="btnExportPdf" class="dmpItem" type="button"></button>
+    <button id="btnClearLaser" class="dmpItem danger" type="button">Clear Laser</button>
+    <button id="btnFitMode" class="dmpItem only-mobile" type="button"></button>
+
     <div class="dmpSep"></div>
-    <button id="mobClearLaserBtn" class="dmpItem" type="button">Clear Laser</button>
-    <button id="mobCmdBtn" class="dmpItem" type="button">Command Palette</button>
+
+    <button id="docSyncBtn" class="dmpItem syncBtn" data-state="signed_out" type="button" title="Settings &amp; Cloud Sync">
+      <span class="syncDot"></span>
+      <span id="docSyncLabel">Cloud Sync</span>
+    </button>
+    <button id="docThemeBtn" class="dmpItem" type="button" title="Theme Studio"></button>
+    <button id="docCmdBtn" class="dmpItem" type="button" title="Command Palette (Ctrl+K)"></button>
+    <button id="docShortcutsBtn" class="dmpItem only-desktop" type="button" title="Keyboard Shortcuts (?)"></button>
+
+    <button id="toolbarToggle" type="button" hidden></button>
+    <button id="drawLockBtn" type="button" hidden></button>
   </div>
 
   <button id="sidebarToggle" class="sidebarToggle" type="button" title="Toggle Pages Sidebar"></button>

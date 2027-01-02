@@ -141,7 +141,7 @@ function bindDocMoreMenu() {
   });
 
   pop.addEventListener('click', (e) => {
-    const closeable = e.target.closest('button.dmpItem');
+    const closeable = e.target.closest('button.dmpItem, button.dmpTile');
     if (closeable) {
       setTimeout(() => setDocMoreMenuOpen(false), 30);
     }

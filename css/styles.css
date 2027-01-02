@@ -5457,7 +5457,7 @@ body.zen-reader .docScroll {
   display: flex;
   align-items: center;
   justify-content: safe center;
-  gap: 4px;
+  gap: 7px;
   flex-wrap: nowrap;
   overflow-x: auto;
   overflow-y: hidden;
@@ -5491,7 +5491,7 @@ body.topbar-autohide #toolbarBar.cbToolbarBar {
 .tbGroup {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   flex: 0 0 auto;
 }
 
@@ -5499,7 +5499,7 @@ body.topbar-autohide #toolbarBar.cbToolbarBar {
   width: 1px;
   height: 20px;
   background: color-mix(in srgb, var(--border) 92%, transparent);
-  margin: 0 3px;
+  margin: 0 5px;
   flex-shrink: 0;
 }
 
@@ -5825,15 +5825,16 @@ body.single-page.view-only #presentationBadge {
   background: rgba(239, 68, 68, 0.22);
 }
 
-/* Mobile Overflow Menu (#docMorePopover.only-mobile) */
+/* Unified Quiet More (⋮) Popover — works cleanly on desktop and mobile */
 .docMorePopover {
   position: fixed;
   top: calc(var(--topbar-h) + 6px);
   right: 10px;
-  width: 240px;
+  width: 268px;
+  max-width: calc(100vw - 20px);
   max-height: calc(100dvh - var(--topbar-h) - 24px);
   overflow-y: auto;
-  padding: 7px;
+  padding: 10px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--surface) 96%, transparent);
   backdrop-filter: blur(22px);
@@ -5843,22 +5844,137 @@ body.single-page.view-only #presentationBadge {
   z-index: 160;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 5px;
 }
 .docMorePopover[hidden] {
   display: none !important;
 }
+.dmpSectionLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  padding: 0 4px 2px;
+}
+.dmpTileRow {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+.dmpTile {
+  height: 36px;
+  width: 100%;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text-secondary, var(--text));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.dmpTile:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+.dmpTile.active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 44%, transparent);
+  color: var(--accent);
+}
+.dmpTile.danger {
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.25);
+  background: rgba(239, 68, 68, 0.07);
+}
+.dmpTile.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+}
+.dmpStyleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 0;
+}
+.dmpMiniLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  min-width: 34px;
+}
+.dmpSwatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.dmpSwatch input[type="color"] {
+  width: 34px;
+  height: 34px;
+  border: none;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.dmpSelect {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  color: var(--text);
+}
+.dmpZoomRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 2px;
+}
+.dmpZoomRow #zoomLevel {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 42px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dmpQuickPair {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.dmpQuickPair .tbTextBtn {
+  width: 100%;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
 .dmpItem {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border-radius: 9px;
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -5871,10 +5987,16 @@ body.single-page.view-only #presentationBadge {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
+.dmpItem.danger {
+  color: #f87171;
+}
+.dmpItem.danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+}
 .dmpSep {
   height: 1px;
   background: var(--border);
-  margin: 4px 6px;
+  margin: 3px 4px;
 }
 
 /* Sticky Note Color Dots inside toolbar */
@@ -6176,10 +6298,13 @@ body.single-page .mobilePasteFab {
   .vlpLaserWrap {
     gap: 4px;
   }
-  #docMorePopover.only-mobile {
-    display: flex;
+  .dmpItem.only-desktop {
+    display: none !important;
   }
-  #docMorePopover.only-mobile[hidden] {
+}
+
+@media (min-width: 901px) {
+  .dmpItem.only-mobile {
     display: none !important;
   }
 }
