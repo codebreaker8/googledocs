@@ -246,6 +246,7 @@ function renderStaticIcons() {
   setHtml('btnViewMode', `${icon('eye', 'ic-sm')}<span>View</span>`);
   setHtml('btnExitSingle', `${icon('close', 'ic-sm')}<span>Exit</span>`);
   setHtml('btnFullScreen', icon('maximize', 'ic-sm'));
+  setHtml('sidebarToggle', icon('sidebar', 'ic-sm'));
   setHtml('syncModalClose', icon('close'));
   setHtml('iosInstallClose', icon('close'));
   setHtml('iosShareIconSlot', icon('shareIos', 'ic-sm'));
@@ -2572,6 +2573,12 @@ async function openDocument(id) {
   } else {
     updateCursor();
   }
+  const sb = $('pageSidebar');
+  const sbToggle = $('sidebarToggle');
+  if (sb && sbToggle) {
+    sbToggle.style.display = sb.classList.contains('open') ? 'none' : '';
+    document.body.classList.toggle('sidebar-open', sb.classList.contains('open'));
+  }
   selectedPages.clear();
   selectedPagesAnchor = -1;
   mobileStarredOnly = false;
@@ -3611,7 +3618,9 @@ function toggleSidebar() {
   if (!sb) return;
   const t = $('sidebarToggle');
   sb.classList.toggle('open');
-  if (t) t.style.display = sb.classList.contains('open') ? 'none' : '';
+  const isOpen = sb.classList.contains('open');
+  if (t) t.style.display = isOpen ? 'none' : '';
+  document.body.classList.toggle('sidebar-open', isOpen);
 }
 
 function updateTopPageControls() {
@@ -4904,6 +4913,7 @@ function bindUI() {
   if ($('btnPrevSingle')) $('btnPrevSingle').onclick = prevSinglePage;
   if ($('btnNextSingle')) $('btnNextSingle').onclick = nextSinglePage;
   if ($('btnExitSingle')) $('btnExitSingle').onclick = exitSinglePage;
+  if ($('sidebarToggle')) $('sidebarToggle').onclick = toggleSidebar;
 
   window.addEventListener('resize', () => {
     if (_resizeFitRAF) cancelAnimationFrame(_resizeFitRAF);

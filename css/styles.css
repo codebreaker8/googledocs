@@ -5681,6 +5681,18 @@ body.view-only #topBar.cbMinimalBar .toolBtn:not([data-tool="laser"]):not([data-
   padding-right: 16px;
   min-height: 100dvh;
   overflow: auto;
+  transition: padding-left 200ms var(--ease, ease);
+}
+@media (min-width: 901px) {
+  body.sidebar-open:not(.single-page) #screenDoc .docScroll {
+    padding-left: calc(236px + 18px);
+  }
+}
+body.topbar-autohide #pageSidebar {
+  top: 0;
+}
+body.topbar-autohide #sidebarToggle {
+  top: 14px;
 }
 body.single-page #screenDoc .docScroll {
   padding: calc(var(--topbar-h) + 14px) 18vw 60px;
