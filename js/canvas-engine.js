@@ -721,6 +721,7 @@ export class PageInstance {
     this.laserPointerPos = null;
     this.spotlightPos = null;
     this.brushCursorPos = null;
+    this.lassoPoints = null;
     this._laserRAF = null;
     this._pointerRAF = null;
     this._currentTool = null;
@@ -1105,8 +1106,8 @@ export class PageInstance {
         return;
       }
 
-      if (ts.laserMode === 'pointer' && (mode === 'view' || (ts.tool === 'laser' && mode === 'edit'))) {
-        if (!this.mode) this._updateLaserPointer(p);
+      if (ts.laserMode === 'pointer' && (mode === 'view' || mode === 'present' || (ts.tool === 'laser' && mode === 'edit'))) {
+        if (!this.mode || this.mode === 'laser-pointer') this._updateLaserPointer(p);
         return;
       }
       this.onMove(e);
@@ -1213,11 +1214,58 @@ export class PageInstance {
     this.persistentLaserStrokes = [];
     this.spotlightPos = null;
     this.laserPointerPos = null;
+    this.lassoPoints = null;
     if (this._laserRAF) {
       cancelAnimationFrame(this._laserRAF);
       this._laserRAF = null;
     }
     this.renderLaser();
+  }
+
+  _pointInPolygon(x, y, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i].x, yi = poly[i].y;
+      const xj = poly[j].x, yj = poly[j].y;
+      const intersect = ((yi > y) !== (yj > y)) && (x < ((xj - xi) * (y - yi)) / ((yj - yi) || 1e-6) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  _elementInLasso(el, poly) {
+    if (!el || !poly || poly.length < 3) return false;
+    const b = getBounds(el);
+    const cx = (b.x1 + b.x2) * 0.5;
+    const cy = (b.y1 + b.y2) * 0.5;
+    if (this._pointInPolygon(cx, cy, poly)) return true;
+    const corners = [
+      { x: b.x1, y: b.y1 },
+      { x: b.x2, y: b.y1 },
+      { x: b.x2, y: b.y2 },
+      { x: b.x1, y: b.y2 },
+    ];
+    if (corners.some((pt) => this._pointInPolygon(pt.x, pt.y, poly))) return true;
+    if (Array.isArray(el.points) && el.points.length > 0) {
+      const step = Math.max(1, Math.floor(el.points.length / 18));
+      for (let i = 0; i < el.points.length; i += step) {
+        if (this._pointInPolygon(el.points[i].x, el.points[i].y, poly)) return true;
+      }
+    }
+    return false;
+  }
+
+  _hitSelectionGroupBox(x, y) {
+    if (this.selection.length < 2) return false;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (let i = 0; i < this.selection.length; i++) {
+      const b = getBounds(this.selection[i]);
+      if (b.x1 < x1) x1 = b.x1;
+      if (b.y1 < y1) y1 = b.y1;
+      if (b.x2 > x2) x2 = b.x2;
+      if (b.y2 > y2) y2 = b.y2;
+    }
+    return x >= x1 - 8 && x <= x2 + 8 && y >= y1 - 8 && y <= y2 + 8;
   }
 
   revealAllCurtains() {
@@ -1322,6 +1370,24 @@ export class PageInstance {
       ctx.strokeStyle = ts.tool === 'eraser' ? 'rgba(244, 63, 94, 0.85)' : (ts.color || '#3b82f6');
       ctx.lineWidth = 1.4;
       ctx.globalAlpha = 0.72;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. Freehand Lasso loop outline (ephemeral overlay only)
+    if (this.lassoPoints && this.lassoPoints.length >= 2) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(this.lassoPoints[0].x, this.lassoPoints[0].y);
+      for (let i = 1; i < this.lassoPoints.length; i++) {
+        ctx.lineTo(this.lassoPoints[i].x, this.lassoPoints[i].y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(99, 102, 241, 0.10)';
+      ctx.fill();
+      ctx.strokeStyle = '#818cf8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
       ctx.stroke();
       ctx.restore();
     }
@@ -1578,7 +1644,11 @@ export class PageInstance {
     }
 
     if (mode === 'view') {
-      if (ts.laserMode === 'pointer') return;
+      if (ts.laserMode === 'pointer') {
+        this.mode = 'laser-pointer';
+        this._updateLaserPointer(p);
+        return;
+      }
       if (ts.laserMode === 'spotlight') {
         this.spotlightPos = p;
         this.renderLaser();
@@ -1680,13 +1750,13 @@ export class PageInstance {
         }
       }
 
-      if (hit) {
-        if (e.shiftKey) {
+      if (hit || this._hitSelectionGroupBox(p.x, p.y)) {
+        if (hit && e.shiftKey) {
           const idx = this.selection.indexOf(hit);
           if (idx >= 0) this.selection.splice(idx, 1);
           else this.selection.push(hit);
           this.selected = this.selection.length === 1 ? this.selection[0] : null;
-        } else if (!this.selection.includes(hit)) {
+        } else if (hit && !this.selection.includes(hit)) {
           this.selection = [hit];
           this.selected = hit;
         }
@@ -1710,45 +1780,34 @@ export class PageInstance {
         return;
       }
 
-      if (this.pageElement && hitTest(this.pageElement, p.x, p.y)) {
-        if (e.shiftKey) {
-          const idx = this.selection.indexOf(this.pageElement);
-          if (idx >= 0) this.selection.splice(idx, 1);
-          else this.selection.push(this.pageElement);
-          this.selected = this.selection.length === 1 ? this.selection[0] : null;
-        } else {
-          this.selection = [this.pageElement];
-          this.selected = this.pageElement;
-        }
-        if (this.selection.length > 0) {
-          this.mode = 'move';
-          this._moveStart = {
-            x: p.x,
-            y: p.y,
-            snapshots: this.selection.map((el) => ({
-              el,
-              x1: el.x1,
-              y1: el.y1,
-              x2: el.x2,
-              y2: el.y2,
-              points: null,
-            })),
-          };
-          this.invalidateCache(new Set(this.selection));
-          this.scheduleRender();
-        }
+      // Shift+click on background image lets user reposition the page itself
+      if (e.shiftKey && this.pageElement && hitTest(this.pageElement, p.x, p.y)) {
+        this.selection = [this.pageElement];
+        this.selected = this.pageElement;
+        this.mode = 'move';
+        this._moveStart = {
+          x: p.x,
+          y: p.y,
+          snapshots: [{ el: this.pageElement, x1: this.pageElement.x1, y1: this.pageElement.y1, x2: this.pageElement.x2, y2: this.pageElement.y2, points: null }],
+        };
+        this.invalidateCache(new Set(this.selection));
+        this.scheduleRender();
         return;
       }
 
-      this.selection = [];
-      this.selected = null;
-      this.invalidateCache();
-      this.scheduleRender();
+      // Freehand Lasso loop on empty space (also clears selection on a simple tap)
+      this.mode = 'lasso';
+      this.lassoPoints = [{ x: p.x, y: p.y }];
+      this.renderLaser();
       return;
     }
 
     if (tool === 'laser') {
-      if (ts.laserMode === 'pointer') return;
+      if (ts.laserMode === 'pointer') {
+        this.mode = 'laser-pointer';
+        this._updateLaserPointer(p);
+        return;
+      }
       if (ts.laserMode === 'spotlight') {
         this.spotlightPos = p;
         this.renderLaser();
@@ -1875,6 +1934,20 @@ export class PageInstance {
     }
 
     const p = this.getPt(e);
+
+    if (this.mode === 'laser-pointer') {
+      this._updateLaserPointer(p);
+      return;
+    }
+
+    if (this.mode === 'lasso' && this.lassoPoints) {
+      const last = this.lassoPoints[this.lassoPoints.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 3) {
+        this.lassoPoints.push({ x: p.x, y: p.y });
+        this.renderLaser();
+      }
+      return;
+    }
 
     if (this.mode === 'laser') {
       this.laserPoints.push({ x: p.x, y: p.y, t: performance.now() });
@@ -2071,8 +2144,41 @@ export class PageInstance {
       this.canvas.releasePointerCapture(e.pointerId);
     } catch (_) {}
 
-    if (m === 'pan' || m === 'laser') {
+    if (m === 'pan' || m === 'laser' || m === 'laser-pointer') {
       this.gestureState = 'IDLE';
+      return;
+    }
+
+    if (m === 'lasso') {
+      const poly = this.lassoPoints || [];
+      this.lassoPoints = null;
+      this.gestureState = 'IDLE';
+      if (poly.length >= 4) {
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (let i = 0; i < poly.length; i++) {
+          if (poly[i].x < minX) minX = poly[i].x;
+          if (poly[i].x > maxX) maxX = poly[i].x;
+          if (poly[i].y < minY) minY = poly[i].y;
+          if (poly[i].y > maxY) maxY = poly[i].y;
+        }
+        if (Math.hypot(maxX - minX, maxY - minY) >= 12) {
+          const hits = this.elements.filter((el) => this._elementInLasso(el, poly));
+          this.selection = hits;
+          this.selected = hits.length === 1 ? hits[0] : null;
+          if (hits.length > 0 && this.hooks.onToast) {
+            this.hooks.onToast(`Selected ${hits.length} item${hits.length === 1 ? '' : 's'} — drag to move`);
+          }
+        } else {
+          this.selection = [];
+          this.selected = null;
+        }
+      } else {
+        this.selection = [];
+        this.selected = null;
+      }
+      this.renderLaser();
+      this.invalidateCache();
+      this.scheduleRender();
       return;
     }
 

@@ -66,7 +66,6 @@ import {
   openBlankTemplateModal,
   THEMES,
 } from './jee-engine.js';
-import { initObsidianTools } from './obsidian-tools.js';
 import {
   initStudySuite,
   clearAllOverlayLasers,
@@ -74,9 +73,6 @@ import {
   onDocumentChanged,
   onToolOrModeChanged,
   onScreenChanged,
-  toggleViewLayout,
-  togglePalmRejection,
-  toggleAllClozeTapes,
   syncInlineLaserUI,
 } from './study-suite.js';
 
@@ -183,7 +179,7 @@ const toolState = {
   laserColor: '#ef4444',
   laserSize: 4,
   laserFade: 700,
-  laserMode: 'trail',
+  laserMode: 'pointer',
   spotlightShape: 'circle',
   spotlightSize: 110,
   eraserMode: 'full',
@@ -233,88 +229,44 @@ function showSaveStatus(label, state = '') {
 }
 
 function renderStaticIcons() {
-  const themeIcon = app.theme === 'dark' ? icon('sun') : icon('moon');
-  ['homeThemeBtn', 'folderThemeBtn'].forEach((id) => {
+  const setHtml = (id, html) => {
     const el = $(id);
-    if (el) el.innerHTML = themeIcon;
-  });
-  const docThemeBtn = $('docThemeBtn');
-  if (docThemeBtn) {
-    docThemeBtn.innerHTML = docThemeBtn.classList.contains('dmpItem')
-      ? `${themeIcon}<span>Theme Studio</span>`
-      : themeIcon;
-  }
-  ['homeShortcutsBtn', 'folderShortcutsBtn', 'docShortcutsBtn'].forEach((id) => {
-    const el = $(id);
-    if (el) {
-      el.innerHTML = el.classList.contains('dmpItem')
-        ? `${icon('keyboard', 'ic-sm')}<span>Keyboard Shortcuts</span>`
-        : icon('keyboard');
-    }
-  });
-  $('searchIconSlot').innerHTML = icon('search', 'ic-sm');
-  $('btnExportBackup').innerHTML = `${icon('download', 'ic-sm')}<span>Export</span>`;
-  $('btnImportBackup').innerHTML = `${icon('upload', 'ic-sm')}<span>Import</span>`;
-  $('btnNewFolder').innerHTML = `${icon('folderPlus', 'ic-sm')}<span>New Folder</span>`;
-  $('btnNewDocHome').innerHTML = `${icon('filePlus', 'ic-sm')}<span>New Document</span>`;
-  $('btnNewDocFolder').innerHTML = `${icon('filePlus', 'ic-sm')}<span>New Document</span>`;
-  $('folderBackBtn').innerHTML = icon('back');
-  $('docBackBtn').innerHTML = icon('back');
-  $('zoomOutBtn').innerHTML = icon('minus', 'ic-sm');
-  $('zoomInBtn').innerHTML = icon('plus', 'ic-sm');
-  $('zoomResetBtn').innerHTML = icon('reset', 'ic-sm');
-  $('zoomLockBtn').innerHTML = icon('unlock', 'ic-sm');
-  $('btnUploadDoc').innerHTML = `${icon('upload', 'ic-sm')}<span>Upload</span>`;
-  $('btnExportPdf').innerHTML = `${icon('download', 'ic-sm')}<span>Export PDF</span>`;
-  updateFitModeUI();
-  const tbTog = $('toolbarToggle');
-  if (tbTog) tbTog.innerHTML = icon('sliders', 'ic-sm');
-  $('btnPresent').innerHTML = `${icon('play', 'ic-sm')}<span>Presentation</span>`;
-  $('btnViewMode').innerHTML = `${icon('eye', 'ic-sm')}<span>View</span>`;
-  $('sidebarToggle').innerHTML = icon('sidebar');
+    if (el) el.innerHTML = html;
+  };
+  setHtml('searchIconSlot', icon('search', 'ic-sm'));
+  setHtml('btnUploadHome', `${icon('upload', 'ic-sm')}<span>Upload</span>`);
+  setHtml('btnNewFolder', `${icon('folderPlus', 'ic-sm')}<span>New Folder</span>`);
+  setHtml('btnNewDocHome', `${icon('filePlus', 'ic-sm')}<span>New Document</span>`);
+  setHtml('btnNewDocFolder', `${icon('filePlus', 'ic-sm')}<span>New Document</span>`);
+  setHtml('folderBackBtn', icon('back'));
+  setHtml('docBackBtn', icon('back'));
+  setHtml('btnPrevSingle', icon('back', 'ic-sm'));
+  setHtml('btnNextSingle', icon('next', 'ic-sm'));
+  setHtml('btnPresent', `${icon('play', 'ic-sm')}<span>Present</span>`);
+  setHtml('btnViewMode', `${icon('eye', 'ic-sm')}<span>View</span>`);
+  setHtml('btnExitSingle', `${icon('close', 'ic-sm')}<span>Exit</span>`);
+  setHtml('btnFullScreen', icon('maximize', 'ic-sm'));
+  setHtml('syncModalClose', icon('close'));
+  setHtml('iosInstallClose', icon('close'));
+  setHtml('iosShareIconSlot', icon('shareIos', 'ic-sm'));
+  setHtml('offlineIconSlot', icon('wifiOff', 'ic-sm'));
 
-  // Toolbar tool icons
+  // Minimal Top Bar tool icons
   const toolIcons = {
-    select: 'cursor',
+    select: 'lasso',
     pan: 'hand',
     pen: 'pen',
     highlighter: 'highlighter',
-    eraser: 'eraser',
-    laser: 'laser',
-    rect: 'rect',
-    line: 'line',
     arrow: 'arrow',
+    rect: 'rect',
+    laser: 'laser',
+    eraser: 'eraser',
     sticky: 'sticky',
-    image: 'image',
   };
   Object.entries(toolIcons).forEach(([tool, icName]) => {
     const btn = document.querySelector(`.toolBtn[data-tool="${tool}"]`);
     if (btn) btn.innerHTML = icon(icName);
   });
-  $('lockBtn').innerHTML = toolState.locked ? icon('lock') : icon('unlock');
-  $('fillToggle').innerHTML = icon('fill');
-  $('btnUndo').innerHTML = icon('undo');
-  $('btnRedo').innerHTML = icon('redo');
-  $('btnClearPage').innerHTML = icon('trash');
-  $('btnPrevSingle').innerHTML = icon('back');
-  $('btnNextSingle').innerHTML = icon('next');
-  $('btnExitSingle').innerHTML = icon('close');
-  $('syncModalClose').innerHTML = icon('close');
-  $('shortcutsCloseBtn').innerHTML = icon('close');
-  const iosClose = $('iosInstallClose');
-  if (iosClose) iosClose.innerHTML = icon('close');
-  const iosSlot = $('iosShareIconSlot');
-  if (iosSlot) iosSlot.innerHTML = icon('shareIos', 'ic-sm');
-  const offSlot = $('offlineIconSlot');
-  if (offSlot) offSlot.innerHTML = icon('wifiOff', 'ic-sm');
-  const rvClose = $('rvCloseBtn');
-  if (rvClose) rvClose.innerHTML = icon('close');
-  const rvPrev = $('rvPrevBtn');
-  if (rvPrev) rvPrev.innerHTML = icon('back');
-  const rvNext = $('rvNextBtn');
-  if (rvNext) rvNext.innerHTML = icon('next');
-  const rvNav = $('rvNavBtn');
-  if (rvNav) rvNav.innerHTML = `${icon('scrollView', 'ic-sm')}<span class="rvLabel">Pages</span>`;
   updateInstallUI();
   updateWakeLockUI();
   updateViewerRotateUI();
@@ -838,7 +790,7 @@ function mergeRemoteDocs(remoteDocs) {
     else if ($('screenFolder').classList.contains('active')) renderFolder();
     else if (currentDocId) {
       const cur = getCurrentDoc();
-      if (cur) $('docTitle').textContent = cur.name;
+      if (cur && $('docTitle')) $('docTitle').textContent = cur.name;
     }
   }
 }
@@ -1150,7 +1102,7 @@ const canvasHooks = {
 // ---------- Tool State ----------
 
 function setActiveTool(n) {
-  if (mode === 'view' && n !== 'laser') return;
+  if (mode === 'view' && n !== 'laser' && n !== 'pan') return;
   toolState.tool = n;
   $$('.toolBtn[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === n));
   updateCursor();
@@ -1159,9 +1111,7 @@ function setActiveTool(n) {
 }
 
 function returnToDefault() {
-  if (toolState.tool === 'select' || toolState.tool === 'pan' || toolState.tool === 'laser') return;
-  if (toolState.locked) return;
-  setActiveTool('pan');
+  // Minimal top-bar mode keeps the chosen tool active until the user switches tools.
 }
 
 function updateCursor() {
@@ -1180,10 +1130,15 @@ function updateCursor() {
       image: 'copy',
       laser: 'crosshair',
     }[toolState.tool] || 'default';
-  // Allow native 1-finger vertical/horizontal scrolling when in Read/Pan mode on touch devices
+  // Allow native 1-finger vertical/horizontal panning when in Pan mode on touch devices
+  const allowSidePan =
+    mobileFitMode === 'full' ||
+    document.body.classList.contains('single-page') ||
+    mode === 'present' ||
+    mode === 'view';
   const touchMode =
-    toolState.tool === 'pan' && mode !== 'view'
-      ? (mobileFitMode === 'full' ? 'pan-x pan-y pinch-zoom' : 'pan-y pinch-zoom')
+    toolState.tool === 'pan'
+      ? (allowSidePan ? 'pan-x pan-y pinch-zoom' : 'pan-y pinch-zoom')
       : 'none';
   $$('.pageCanvas').forEach((c) => {
     c.style.cursor = cur;
@@ -2039,17 +1994,18 @@ function bindRevisionViewerEvents() {
     }
   });
 
-  $('rvCloseBtn').onclick = () => closeRevisionViewer();
-  $('rvPrevBtn').onclick = () => goToViewerIndex(_rvIndex - 1, true);
-  $('rvNextBtn').onclick = () => goToViewerIndex(_rvIndex + 1, true);
-  $('rvRotateBtn').onclick = () => toggleViewerLandscape();
-  $('rvWakeBtn').onclick = () => toggleWakeLock();
-  $('rvZoomResetBtn').onclick = () => resetViewerZoom(true);
-  $('rvStarBtn').onclick = () => {
+  const bindOn = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+  bindOn('rvCloseBtn', () => closeRevisionViewer());
+  bindOn('rvPrevBtn', () => goToViewerIndex(_rvIndex - 1, true));
+  bindOn('rvNextBtn', () => goToViewerIndex(_rvIndex + 1, true));
+  bindOn('rvRotateBtn', () => toggleViewerLandscape());
+  bindOn('rvWakeBtn', () => toggleWakeLock());
+  bindOn('rvZoomResetBtn', () => resetViewerZoom(true));
+  bindOn('rvStarBtn', () => {
     const entry = _rvPages[_rvIndex];
     if (entry) togglePageStar(entry.pg.id);
-  };
-  $('rvNavBtn').onclick = () => openPageNavSheet();
+  });
+  bindOn('rvNavBtn', () => openPageNavSheet());
 
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && _rvNativeFs) {
@@ -2174,20 +2130,6 @@ function updateZoomLockUI() {
 function applyZoom(skipSave = false) {
   const d = getCurrentDoc();
   if (!d) return;
-  if (isMobileReaderViewport()) {
-    // Ignore mobile URL-bar height changes; only repaint lazy annotation overlays when width changes
-    const curW = Math.round(window.innerWidth);
-    if (d.pages.length > 0 && _gpdfCanvases.size > 0 && Math.abs(curW - _gpdfLastWidth) > 2) {
-      _gpdfLastWidth = curW;
-      d.pages.forEach((pg) => {
-        const rec = _gpdfCanvases.get(pg.id);
-        if (rec && rec.annotCanvas && rec.annotPainted) {
-          paintMobileAnnotCanvas(pg, rec.annotCanvas);
-        }
-      });
-    }
-    return;
-  }
   const z = d.zoom || 1;
   $$('.pageViewport').forEach((vp) => {
     const pid = vp.dataset.pageId;
@@ -2588,7 +2530,7 @@ async function renameDocument(id) {
   if (!name || name === d.name) return;
   d.name = name;
   saveDocMeta(d);
-  if (currentDocId === id) $('docTitle').textContent = name;
+  if (currentDocId === id && $('docTitle')) $('docTitle').textContent = name;
   if ($('screenFolder').classList.contains('active')) renderFolder();
   else renderHome();
   showToast('Document renamed', 'success');
@@ -2616,7 +2558,7 @@ async function openDocument(id) {
   const doc = app.documents.find((d) => d.id === id);
   if (!doc) return;
   currentDocId = id;
-  $('docTitle').textContent = doc.name;
+  if ($('docTitle')) $('docTitle').textContent = doc.name;
   goScreen('screenDoc');
   // On mobile: open in Drawboard-style reader using saved Fit/Layout preferences (default Smart Auto-Fit + Scroll)
   if (isMobileReaderViewport()) {
@@ -3557,12 +3499,8 @@ function renderDocument() {
   const doc = getCurrentDoc();
   if (!doc) return;
 
-  // Mobile: clean Google Drive / Google PDF Viewer experience (covers wide landscape phones)
-  _renderedAsMobile = isMobileReaderViewport();
-  if (_renderedAsMobile) {
-    renderMobilePdfViewer(doc);
-    return;
-  }
+  // Unified interactive canvas reader on both desktop and mobile (top bar only, zero bottom dock)
+  _renderedAsMobile = false;
 
   const scroll = $('docScroll');
   scroll.innerHTML = '';
@@ -3668,6 +3606,7 @@ function renderPageThumbnail(pg, canvas) {
 
 function toggleSidebar() {
   const sb = $('pageSidebar');
+  if (!sb) return;
   const t = $('sidebarToggle');
   sb.classList.toggle('open');
   if (t) t.style.display = sb.classList.contains('open') ? 'none' : '';
@@ -4202,8 +4141,27 @@ function triggerUpload() {
 }
 
 async function handleUploadFiles(files) {
-  const doc = getCurrentDoc();
-  if (!doc) return showToast('Open a document first', 'error');
+  if (!files || files.length === 0) return;
+  let doc = getCurrentDoc();
+  let createdNew = false;
+  if (!doc) {
+    const first = files[0];
+    const baseName = (first?.name || 'Uploaded Document').replace(/\.[^.]+$/, '').slice(0, 48) || 'Uploaded Document';
+    const now = Date.now();
+    doc = {
+      id: uid(),
+      name: baseName,
+      folderId: $('screenFolder')?.classList.contains('active') ? currentFolderId : null,
+      createdAt: now,
+      updatedAt: now,
+      zoom: 1,
+      zoomLocked: false,
+      pages: [],
+    };
+    app.documents.unshift(doc);
+    saveDocMeta(doc);
+    createdNew = true;
+  }
   let count = 0;
   for (const file of files) {
     if (file.type === 'application/pdf') {
@@ -4215,7 +4173,11 @@ async function handleUploadFiles(files) {
   }
   if (count > 0) {
     saveDocMeta(doc);
-    renderDocument();
+    if (createdNew) {
+      await openDocument(doc.id);
+    } else {
+      renderDocument();
+    }
     showToast(`Added ${count} page${count !== 1 ? 's' : ''}`, 'success');
     // On mobile Google PDF viewer, scroll straight to the newly uploaded page
     if (isMobileReaderViewport() && doc.pages.length > 0) {
@@ -4535,11 +4497,13 @@ function enterPresentation() {
   const doc = getCurrentDoc();
   if (!doc || doc.pages.length === 0) return showToast('No pages to present', 'error');
   mode = 'present';
-  singlePageIdx = 0;
-  document.body.classList.add('single-page');
-  $('presentationBadge').textContent = 'Presentation';
-  setActiveTool('select');
+  const curIdx = doc.pages.findIndex((p) => p.id === activePageId);
+  singlePageIdx = curIdx >= 0 ? curIdx : 0;
+  document.body.classList.add('single-page', 'present');
+  if ($('presentationBadge')) $('presentationBadge').textContent = 'Presentation';
+  setActiveTool('laser');
   showSinglePage();
+  syncInlineLaserUI();
 }
 
 function enterView() {
@@ -4549,7 +4513,7 @@ function enterView() {
   const curIdx = doc.pages.findIndex((p) => p.id === activePageId);
   singlePageIdx = curIdx >= 0 ? curIdx : 0;
   document.body.classList.add('single-page', 'view-only');
-  $('presentationBadge').textContent = 'View — Laser Ready';
+  if ($('presentationBadge')) $('presentationBadge').textContent = 'View — Laser Ready';
   setActiveTool('laser');
   showSinglePage();
   syncInlineLaserUI();
@@ -4557,9 +4521,10 @@ function enterView() {
 
 function exitSinglePage() {
   mode = 'edit';
-  document.body.classList.remove('single-page', 'view-only');
-  $$('.pageViewport').forEach((vp) => (vp.style.display = 'block'));
+  document.body.classList.remove('single-page', 'view-only', 'present');
+  $$('.pageViewport').forEach((vp) => (vp.style.display = 'flex'));
   setActiveTool('pan');
+  syncInlineLaserUI();
   updateLaserBar();
 }
 
@@ -4573,16 +4538,43 @@ function showSinglePage() {
     activePageId = doc.pages[singlePageIdx].id;
     updateTopPageControls();
   }
-  $('singlePageIndicator').textContent = `${singlePageIdx + 1} / ${viewports.length}`;
+  const ind = $('singlePageIndicator');
+  if (ind) ind.textContent = `${singlePageIdx + 1} / ${viewports.length}`;
 }
 
 function nextSinglePage() {
-  const total = $$('.pageViewport').length;
-  if (singlePageIdx < total - 1) { clearAllOverlayLasers(); singlePageIdx++; showSinglePage(); }
+  const doc = getCurrentDoc();
+  if (!doc || !doc.pages.length) return;
+  clearAllOverlayLasers();
+  if (mode === 'present' || mode === 'view') {
+    const total = $$('.pageViewport').length || doc.pages.length;
+    if (singlePageIdx < total - 1) { singlePageIdx++; showSinglePage(); }
+    return;
+  }
+  const idx = Math.max(0, doc.pages.findIndex((p) => p.id === activePageId));
+  if (idx < doc.pages.length - 1) {
+    const nextPg = doc.pages[idx + 1];
+    activePageId = nextPg.id;
+    updateTopPageControls();
+    document.querySelector(`.pageBlock[data-page-id="${nextPg.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 function prevSinglePage() {
-  if (singlePageIdx > 0) { clearAllOverlayLasers(); singlePageIdx--; showSinglePage(); }
+  const doc = getCurrentDoc();
+  if (!doc || !doc.pages.length) return;
+  clearAllOverlayLasers();
+  if (mode === 'present' || mode === 'view') {
+    if (singlePageIdx > 0) { singlePageIdx--; showSinglePage(); }
+    return;
+  }
+  const idx = Math.max(0, doc.pages.findIndex((p) => p.id === activePageId));
+  if (idx > 0) {
+    const prevPg = doc.pages[idx - 1];
+    activePageId = prevPg.id;
+    updateTopPageControls();
+    document.querySelector(`.pageBlock[data-page-id="${prevPg.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
 }
 
 // ---------- Export / Import ----------
@@ -4772,52 +4764,46 @@ function importBackup() {
   inp.click();
 }
 
-function toggleShortcuts() {
-  $('shortcutsModal').classList.toggle('open');
-}
+function toggleShortcuts() {}
 
 function syncToolControlsUI() {
-  $('colorStroke').value = toolState.color;
-  $('colorFill').value = toolState.fillColor;
-  $('strokeWidth').value = String(toolState.strokeWidth);
-  $('strokeStyle').value = toolState.strokeStyle;
+  if ($('colorStroke')) $('colorStroke').value = toolState.color;
+  if ($('colorFill')) $('colorFill').value = toolState.fillColor;
+  if ($('strokeWidth')) $('strokeWidth').value = String(toolState.strokeWidth);
+  if ($('strokeStyle')) $('strokeStyle').value = toolState.strokeStyle;
   if ($('laserColor')) $('laserColor').value = toolState.laserColor;
   if ($('laserSize')) $('laserSize').value = String(toolState.laserSize);
   if ($('laserFade')) $('laserFade').value = String(toolState.laserFade);
   if ($('laserSizeVal')) $('laserSizeVal').textContent = String(toolState.laserSize);
   if ($('laserFadeVal')) $('laserFadeVal').textContent = toolState.laserFade + 'ms';
   if ($('laserMode')) $('laserMode').value = toolState.laserMode;
-  $('eraserMode').value = toolState.eraserMode;
-  $('fillToggle').classList.toggle('active', !!toolState.fill);
+  if ($('eraserMode')) $('eraserMode').value = toolState.eraserMode;
+  if ($('fillToggle')) $('fillToggle').classList.toggle('active', !!toolState.fill);
   const stTheme = toolState.stickyTheme || 'yellow';
   $$('.stDockDot').forEach((dot) => {
     dot.classList.toggle('active', dot.dataset.stdot === stTheme);
   });
   const lb = $('lockBtn');
-  lb.innerHTML = toolState.locked ? icon('lock') : icon('unlock');
-  lb.classList.toggle('locked', !!toolState.locked);
+  if (lb) {
+    lb.innerHTML = toolState.locked ? icon('lock') : icon('unlock');
+    lb.classList.toggle('locked', !!toolState.locked);
+  }
 }
 
 // ---------- Wire Events ----------
 
 function bindUI() {
-  // Home & Folder header
-  ['homeThemeBtn', 'folderThemeBtn', 'docThemeBtn'].forEach((id) => {
-    $(id).onclick = toggleTheme;
+  // Home & Folder header (Cloud Sync only — Obsidian & extra buttons removed)
+  ['homeSyncBtn', 'folderSyncBtn'].forEach((id) => {
+    const el = $(id);
+    if (el) el.onclick = openSyncModal;
   });
-  ['homeShortcutsBtn', 'folderShortcutsBtn', 'docShortcutsBtn', 'shortcutsCloseBtn'].forEach((id) => {
-    $(id).onclick = toggleShortcuts;
-  });
-  $('shortcutsModal').onclick = (e) => {
-    if (e.target === $('shortcutsModal')) toggleShortcuts();
-  };
-  ['homeSyncBtn', 'folderSyncBtn', 'docSyncBtn'].forEach((id) => {
-    $(id).onclick = openSyncModal;
-  });
-  $('syncModalClose').onclick = closeSyncModal;
-  $('syncModal').onclick = (e) => {
-    if (e.target === $('syncModal')) closeSyncModal();
-  };
+  if ($('syncModalClose')) $('syncModalClose').onclick = closeSyncModal;
+  if ($('syncModal')) {
+    $('syncModal').onclick = (e) => {
+      if (e.target === $('syncModal')) closeSyncModal();
+    };
+  }
 
   const handleGoogleSignIn = async () => {
     setGoogleGateError('');
@@ -4888,16 +4874,15 @@ function bindUI() {
     }
   };
 
-  // Dashboard actions
-  $('btnNewFolder').onclick = newFolder;
-  $('btnNewDocHome').onclick = () => newDocument(null);
-  $('btnNewDocFolder').onclick = () => newDocument(currentFolderId);
-  $('btnExportBackup').onclick = exportBackup;
-  $('btnImportBackup').onclick = importBackup;
-  $('folderBackBtn').onclick = goHome;
-  $('folderBreadcrumbHome').onclick = goHome;
+  // Dashboard actions (Home-only Upload + New Doc + New Folder)
+  if ($('btnUploadHome')) $('btnUploadHome').onclick = triggerUpload;
+  if ($('btnNewFolder')) $('btnNewFolder').onclick = newFolder;
+  if ($('btnNewDocHome')) $('btnNewDocHome').onclick = () => newDocument(null);
+  if ($('btnNewDocFolder')) $('btnNewDocFolder').onclick = () => newDocument(currentFolderId);
+  if ($('folderBackBtn')) $('folderBackBtn').onclick = goHome;
+  if ($('folderBreadcrumbHome')) $('folderBreadcrumbHome').onclick = goHome;
 
-  $('homeSearchInput').addEventListener('input', (e) => {
+  $('homeSearchInput')?.addEventListener('input', (e) => {
     homeSearch = e.target.value;
     renderHome();
   });
@@ -4910,23 +4895,13 @@ function bindUI() {
     };
   });
 
-  // Document topBar
-  $('docBackBtn').onclick = closeDoc;
-  $('docTitle').onclick = () => currentDocId && renameDocument(currentDocId);
-  $('zoomOutBtn').onclick = () => zoomOut();
-  $('zoomInBtn').onclick = () => zoomIn();
-  $('zoomResetBtn').onclick = () => zoomReset();
-  $('zoomLockBtn').onclick = toggleZoomLock;
-  $('btnFitMode').onclick = toggleMobileFitMode;
-  $('btnUploadDoc').onclick = triggerUpload;
-  $('btnExportPdf').onclick = exportPDF;
-  $('toolbarToggle').onclick = toggleToolbar;
-  $('btnPresent').onclick = enterPresentation;
-  $('btnViewMode').onclick = enterView;
-  $('sidebarToggle').onclick = toggleSidebar;
-  $('btnPrevSingle').onclick = prevSinglePage;
-  $('btnNextSingle').onclick = nextSinglePage;
-  $('btnExitSingle').onclick = exitSinglePage;
+  // Minimal Single Top Bar
+  if ($('docBackBtn')) $('docBackBtn').onclick = closeDoc;
+  if ($('btnPresent')) $('btnPresent').onclick = enterPresentation;
+  if ($('btnViewMode')) $('btnViewMode').onclick = enterView;
+  if ($('btnPrevSingle')) $('btnPrevSingle').onclick = prevSinglePage;
+  if ($('btnNextSingle')) $('btnNextSingle').onclick = nextSinglePage;
+  if ($('btnExitSingle')) $('btnExitSingle').onclick = exitSinglePage;
 
   window.addEventListener('resize', () => {
     if (_resizeFitRAF) cancelAnimationFrame(_resizeFitRAF);
@@ -4936,68 +4911,20 @@ function bindUI() {
         layoutViewerSlides();
       }
       if (!currentDocId) return;
-      const isMobileNow = isMobileReaderViewport();
-      if (_renderedAsMobile !== null && isMobileNow !== _renderedAsMobile) {
-        renderDocument();
-        return;
-      }
       applyZoom(true);
     });
   });
 
-  // Toolbar controls
+  // Core Top Bar tool controls
   $$('.toolBtn[data-tool]').forEach((b) => {
     b.onclick = () => {
-      if (mode === 'view') return showToast('View mode — laser pointer only', 'error');
+      if (mode === 'view' && b.dataset.tool !== 'laser' && b.dataset.tool !== 'pan') {
+        return showToast('View mode — laser & pan ready');
+      }
       setActiveTool(b.dataset.tool);
     };
   });
-  $('lockBtn').onclick = (e) => {
-    toolState.locked = !toolState.locked;
-    const b = e.currentTarget;
-    b.innerHTML = toolState.locked ? icon('lock') : icon('unlock');
-    b.classList.toggle('locked', toolState.locked);
-    showToast(toolState.locked ? 'Tool locked' : 'Tool unlocked', 'success');
-    persistToolState();
-  };
-  $('colorStroke').oninput = (e) => { toolState.color = e.target.value; persistToolState(); };
-  $('colorFill').oninput = (e) => { toolState.fillColor = e.target.value; persistToolState(); };
-  $('strokeWidth').onchange = (e) => { toolState.strokeWidth = +e.target.value; persistToolState(); };
-  $('strokeStyle').onchange = (e) => { toolState.strokeStyle = e.target.value; persistToolState(); };
-  $('fillToggle').onclick = (e) => {
-    toolState.fill = !toolState.fill;
-    e.currentTarget.classList.toggle('active', toolState.fill);
-    persistToolState();
-  };
-  if ($('laserColor')) $('laserColor').oninput = (e) => { toolState.laserColor = e.target.value; persistToolState(); };
-  if ($('laserSize')) {
-    $('laserSize').oninput = (e) => {
-      toolState.laserSize = +e.target.value;
-      if ($('laserSizeVal')) $('laserSizeVal').textContent = e.target.value;
-      persistToolState();
-    };
-  }
-  if ($('laserFade')) {
-    $('laserFade').oninput = (e) => {
-      toolState.laserFade = +e.target.value;
-      if ($('laserFadeVal')) $('laserFadeVal').textContent = e.target.value + 'ms';
-      persistToolState();
-    };
-  }
-  if ($('laserMode')) {
-    $('laserMode').onchange = (e) => {
-      toolState.laserMode = e.target.value;
-      Object.values(pageInstances).forEach((inst) => {
-        const c = inst.laserCtx;
-        const { DPR, CW, CH } = inst.layout;
-        c.setTransform(DPR, 0, 0, DPR, 0, 0);
-        c.clearRect(0, 0, CW, CH);
-        inst.laserPoints = null;
-        inst.laserPointerPos = null;
-      });
-      persistToolState();
-    };
-  }
+  if ($('colorStroke')) $('colorStroke').oninput = (e) => { toolState.color = e.target.value; persistToolState(); };
   $$('.stDockDot').forEach((dot) => {
     dot.onclick = () => {
       const theme = dot.dataset.stdot || 'yellow';
@@ -5005,41 +4932,10 @@ function bindUI() {
       $$('.stDockDot').forEach((d) => d.classList.toggle('active', d.dataset.stdot === theme));
       persistToolState();
       if (mode === 'edit') setActiveTool('sticky');
-      showToast(`Sticky: ${theme.charAt(0).toUpperCase() + theme.slice(1)}`);
+      showToast(`Note: ${theme.charAt(0).toUpperCase() + theme.slice(1)}`);
     };
   });
-  const topStarBtn = $('topStarBtn');
-  if (topStarBtn) {
-    topStarBtn.onclick = () => {
-      const pg = getActivePageObj();
-      if (pg) togglePageStar(pg.id);
-    };
-  }
-  $('eraserMode').onchange = (e) => { toolState.eraserMode = e.target.value; persistToolState(); };
-  $('btnUndo').onclick = () => { if (!undoActive()) restoreLastDeletedPage(); };
-  $('btnRedo').onclick = redoActive;
-  $('btnClearPage').onclick = clearActive;
 
-  // Mobile Drawboard-style reader dock & navigator sheet bindings
-  $('gpdfPageChip').onclick = openPageNavSheet;
-  const dockLayout = $('dockLayoutBtn');
-  if (dockLayout) dockLayout.onclick = toggleMobileReadLayout;
-  const dockCompact = $('dockCompactBtn');
-  if (dockCompact) dockCompact.onclick = toggleMobileCompactMode;
-  const dockFs = $('dockFullscreenBtn');
-  if (dockFs) dockFs.onclick = () => openRevisionViewer(activePageId);
-  const dockFit = $('dockFitBtn');
-  if (dockFit) dockFit.onclick = toggleMobileFitMode;
-  const dockReset = $('dockZoomResetBtn');
-  if (dockReset) dockReset.onclick = resetMobileZoom;
-  const navFsBtn = $('navFullscreenBtn');
-  if (navFsBtn) navFsBtn.onclick = () => { closePageNavSheet(); openRevisionViewer(activePageId); };
-  const navCompactBtn = $('navCompactBtn');
-  if (navCompactBtn) navCompactBtn.onclick = toggleMobileCompactMode;
-  const navWakeBtn = $('navWakeBtn');
-  if (navWakeBtn) navWakeBtn.onclick = toggleWakeLock;
-  const navInstallBtn = $('navInstallBtn');
-  if (navInstallBtn) navInstallBtn.onclick = triggerPWAInstall;
   const homeInstallBtn = $('homeInstallBtn');
   if (homeInstallBtn) homeInstallBtn.onclick = triggerPWAInstall;
   const iosCloseBtn = $('iosInstallClose');
@@ -5049,50 +4945,56 @@ function bindUI() {
   const iosModal = $('iosInstallModal');
   if (iosModal) iosModal.onclick = (e) => { if (e.target === iosModal) closeIOSInstallModal(); };
   bindRevisionViewerEvents();
-  $('navSheetClose').innerHTML = icon('close');
-  $('navSheetClose').onclick = closePageNavSheet;
-  $('gpdfNavSheet').onclick = (e) => {
-    if (e.target === $('gpdfNavSheet')) closePageNavSheet();
-  };
-  const doNavJump = () => {
-    const doc = getCurrentDoc();
-    if (!doc) return;
-    const n = parseInt($('navJumpInput').value, 10);
-    if (!Number.isFinite(n) || n < 1 || n > doc.pages.length) {
-      return showToast(`Enter page 1–${doc.pages.length}`, 'error');
+  if ($('gpdfNavSheet')) {
+    const navClose = $('navSheetClose');
+    if (navClose) {
+      navClose.innerHTML = icon('close');
+      navClose.onclick = closePageNavSheet;
     }
-    jumpToPageIndex(n - 1);
-  };
-  $('navJumpBtn').onclick = doNavJump;
-  $('navJumpInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') doNavJump();
-  });
-  $('navStarBtn').onclick = () => {
-    const pg = getActivePageObj();
-    if (pg) togglePageStar(pg.id);
-  };
-  $('navRotateBtn').onclick = () => {
-    const pg = getActivePageObj();
-    if (pg) rotatePage90(pg.id);
-  };
-  $('navNightBtn').onclick = toggleNightInvert;
-  $('navSaveImgBtn').onclick = () => {
-    const pg = getActivePageObj();
-    if (pg) downloadSinglePageImage(pg);
-  };
-  $('navDeleteBtn').onclick = async () => {
-    const pg = getActivePageObj();
-    if (!pg) return;
-    closePageNavSheet();
-    await deleteSinglePage(pg.id);
-  };
-  $('navFilterToggle').onclick = () => {
-    const doc = getCurrentDoc();
-    if (!doc) return;
-    mobileStarredOnly = !mobileStarredOnly;
-    renderMobilePdfViewer(doc);
-    refreshPageNavSheet();
-  };
+    $('gpdfNavSheet').onclick = (e) => {
+      if (e.target === $('gpdfNavSheet')) closePageNavSheet();
+    };
+    const doNavJump = () => {
+      const doc = getCurrentDoc();
+      if (!doc) return;
+      const inp = $('navJumpInput');
+      const n = parseInt(inp ? inp.value : '', 10);
+      if (!Number.isFinite(n) || n < 1 || n > doc.pages.length) {
+        return showToast(`Enter page 1–${doc.pages.length}`, 'error');
+      }
+      jumpToPageIndex(n - 1);
+    };
+    if ($('navJumpBtn')) $('navJumpBtn').onclick = doNavJump;
+    if ($('navJumpInput')) $('navJumpInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') doNavJump();
+    });
+    if ($('navStarBtn')) $('navStarBtn').onclick = () => {
+      const pg = getActivePageObj();
+      if (pg) togglePageStar(pg.id);
+    };
+    if ($('navRotateBtn')) $('navRotateBtn').onclick = () => {
+      const pg = getActivePageObj();
+      if (pg) rotatePage90(pg.id);
+    };
+    if ($('navNightBtn')) $('navNightBtn').onclick = toggleNightInvert;
+    if ($('navSaveImgBtn')) $('navSaveImgBtn').onclick = () => {
+      const pg = getActivePageObj();
+      if (pg) downloadSinglePageImage(pg);
+    };
+    if ($('navDeleteBtn')) $('navDeleteBtn').onclick = async () => {
+      const pg = getActivePageObj();
+      if (!pg) return;
+      closePageNavSheet();
+      await deleteSinglePage(pg.id);
+    };
+    if ($('navFilterToggle')) $('navFilterToggle').onclick = () => {
+      const doc = getCurrentDoc();
+      if (!doc) return;
+      mobileStarredOnly = !mobileStarredOnly;
+      renderMobilePdfViewer(doc);
+      refreshPageNavSheet();
+    };
+  }
 
   // Clipboard paste (works inside doc AND on Home/Folder to capture JEE screenshots in 1 Ctrl+V!)
   document.addEventListener('paste', async (e) => {
@@ -5202,16 +5104,6 @@ function bindUI() {
       if (e.key === 'Escape') closeSyncModal();
       return;
     }
-    if (!inField && (e.key === '?' || e.key === 'F1' || (e.ctrlKey && e.key === '/'))) {
-      e.preventDefault();
-      toggleShortcuts();
-      return;
-    }
-    if (e.key === 'Escape' && $('shortcutsModal').classList.contains('open')) {
-      toggleShortcuts();
-      e.preventDefault();
-      return;
-    }
     if (inField || !$('screenDoc').classList.contains('active')) return;
 
     if (mode === 'present' || mode === 'view') {
@@ -5290,7 +5182,7 @@ function bindUI() {
       return;
     }
     if (k === 'z') { toggleZoomLock(); return; }
-    if (k === 'c') { $('lockBtn').click(); return; }
+    if (k === 'c') { toolState.locked = !toolState.locked; persistToolState(); showToast(toolState.locked ? 'Tool locked' : 'Tool unlocked'); return; }
     if (k === 'x') return; // Handled by study-suite.js (Cloze Tape)
     const toolKeys = { v: 'select', g: 'pan', p: 'pen', h: 'highlighter', e: 'eraser', k: 'laser', r: 'rect', l: 'line', a: 'arrow', t: 'text', n: 'sticky' };
     if (toolKeys[k] && mode === 'edit' && !e.shiftKey && !e.altKey) setActiveTool(toolKeys[k]);
@@ -5489,34 +5381,6 @@ function bindUI() {
       saveDocMeta(targetDoc);
       await openDocument(targetDoc.id);
       showToast(`Imported ${files.length} shared screenshot(s)`, 'success');
-    },
-  });
-
-  await initObsidianTools({
-    getCurrentDoc,
-    getFolders: () => app.folders,
-    getDocuments: () => app.documents,
-    getThemes: () => THEMES,
-    openDocument,
-    openFolder,
-    newDocument: () => newDocument(currentFolderId || null),
-    newFolder,
-    openThemeStudio: openThemeStudioModal,
-    openRevPackPdf: openRevPackPdfModal,
-    toggleViewLayout,
-    togglePalmRejection,
-    selectClozeTool: () => setActiveTool('curtain'),
-    toggleAllClozeTapes,
-    clearOverlayLaser: clearActiveLaserWithToast,
-    setLaserMode: (lm) => {
-      toolState.laserMode = lm === 'persistent' ? 'persistent' : 'trail';
-      persistToolState();
-      setActiveTool('laser');
-      syncInlineLaserUI();
-      showToast(toolState.laserMode === 'persistent' ? 'Laser: Hold (clears on page turn)' : 'Laser: Fade');
-    },
-    applyTheme: (id) => {
-      app.theme = applyThemeById(id, { persist: true, notify: true });
     },
   });
 
