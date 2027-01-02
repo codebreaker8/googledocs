@@ -169,7 +169,7 @@ function isMobileReaderViewport() {
 }
 
 const toolState = {
-  tool: 'pan',
+  tool: 'select',
   color: '#ff6b6b',
   fillColor: '#3b82f6',
   fill: false,
@@ -1111,7 +1111,9 @@ function setActiveTool(n) {
 }
 
 function returnToDefault() {
-  // Minimal top-bar mode keeps the chosen tool active until the user switches tools.
+  if (toolState.locked) return;
+  if (toolState.tool === 'laser' || toolState.tool === 'eraser' || toolState.tool === 'pan') return;
+  setActiveTool('select');
 }
 
 function updateCursor() {
@@ -2564,9 +2566,9 @@ async function openDocument(id) {
   if (isMobileReaderViewport()) {
     setMobileChromeHidden(false);
     updateFitModeUI();
-    setActiveTool('pan');
+    setActiveTool('select');
   } else if (!toolState.locked) {
-    setActiveTool('pan');
+    setActiveTool('select');
   } else {
     updateCursor();
   }
@@ -4523,7 +4525,7 @@ function exitSinglePage() {
   mode = 'edit';
   document.body.classList.remove('single-page', 'view-only', 'present');
   $$('.pageViewport').forEach((vp) => (vp.style.display = 'flex'));
-  setActiveTool('pan');
+  setActiveTool('select');
   syncInlineLaserUI();
   updateLaserBar();
 }

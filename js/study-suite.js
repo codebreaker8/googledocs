@@ -31,7 +31,7 @@ function canTopBarAutoHide() {
   if (!isDocScreenActive()) return false;
   if (isAnyModalBlocking()) return false;
   if (_topBarPointerNear) return false;
-  const tool = _ctx?.getToolState?.()?.tool || 'pan';
+  const tool = _ctx?.getToolState?.()?.tool || 'select';
   const mode = _ctx?.getMode?.() || 'edit';
   return mode === 'view' || mode === 'present' || tool === 'pan';
 }
@@ -109,7 +109,7 @@ export function syncInlineLaserUI() {
   if (!ts) return;
 
   const mode = _ctx?.getMode?.() || 'edit';
-  const tool = ts.tool || 'pan';
+  const tool = ts.tool || 'select';
   const activeDoc = isDocScreenActive();
 
   const colorWrap = document.getElementById('inlineColorWrap');
@@ -216,7 +216,7 @@ export function updateEdgeNavState() {
   const right = document.getElementById('edgeNavRight');
   if (!left || !right) return;
   const mode = _ctx?.getMode?.() || 'edit';
-  const tool = _ctx?.getToolState?.()?.tool || 'pan';
+  const tool = _ctx?.getToolState?.()?.tool || 'select';
   const enabled = isDocScreenActive() && (mode === 'view' || mode === 'present') && tool !== 'laser';
   left.classList.toggle('enabled', enabled);
   right.classList.toggle('enabled', enabled);

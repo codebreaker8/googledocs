@@ -1780,8 +1780,8 @@ export class PageInstance {
         return;
       }
 
-      // Shift+click on background image lets user reposition the page itself
-      if (e.shiftKey && this.pageElement && hitTest(this.pageElement, p.x, p.y)) {
+      // Dragging on empty space outside the page OR Shift+drag starts freehand Lasso multi-select
+      if (!e.shiftKey && this.pageElement && hitTest(this.pageElement, p.x, p.y)) {
         this.selection = [this.pageElement];
         this.selected = this.pageElement;
         this.mode = 'move';
